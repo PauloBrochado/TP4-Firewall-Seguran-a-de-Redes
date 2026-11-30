@@ -1,22 +1,11 @@
-"""Motor de decisao: junta a politica, os bloqueios temporarios e os detetores.
-
-Ordem de decisao para cada pacote:
-  1. Se a origem tem um bloqueio temporario ativo -> block.
-  2. Corre todos os detetores. Cada detecao nova gera um evento "detection".
-     Detetores em modo "detect_only" registam mas nao contam para a decisao.
-  3. Se algum detetor propos uma acao, ganha a mais severa
-     (block > drop > reject > limit > allow). Uma acao "block" cria um
-     bloqueio temporario para o alvo.
-  4. Se nenhum detetor disparou, aplica-se a acao por omissao da politica.
-"""
+"""Decisao e estado dos detetores, sem acesso a fila ou ao ficheiro de eventos."""
 
 import time
-from collections import Counter
-from dataclasses import dataclass, field
-from typing import Any, Dict, Optional
+from dataclasses import dataclass, field, replace
+from typing import Any, Dict, List, Optional, Tuple
 
-import eventos
-from detetores.base import ACOES
+from detetores.base import ACOES, Deteccao
+from politica import PoliticaServicos, limites, positivo
 
 SEVERIDADE = {acao: i for i, acao in enumerate(ACOES)}
 
@@ -30,97 +19,143 @@ class Decisao:
     contadores: Dict[str, Any] = field(default_factory=dict)
 
 
+@dataclass
+class Bloqueio:
+    expira: float
+    detetor: str
+    ataque: str
+    trial_id: str
+
+
+@dataclass
+class Expiracoes:
+    bloqueios: List[Tuple[str, Bloqueio]] = field(default_factory=list)
+    alertas: List[Tuple[str, str, str, str, str]] = field(default_factory=list)
+
+
+@dataclass
+class Resultado:
+    decisao: Decisao
+    alertas: List[Tuple[Deteccao, str]] = field(default_factory=list)
+    expiracoes: Expiracoes = field(default_factory=Expiracoes)
+    atualizacao: Optional[tuple] = None
+
+
 class Motor:
     def __init__(self, politica, detetores):
         self.politica = politica
         self.detetores = detetores
-        self.intervalo_stats = politica["intervalo_estatisticas_s"]
-        self.intervalo_enf = politica["intervalo_eventos_enforcement_s"]
-
-        self.bloqueios = {}       # ip -> {"expira", "detetor", "ataque"}
-        self.ultimo_enf = {}      # (detetor, origem) -> [instante do ultimo evento, pacotes desde entao]
-        self.por_acao = Counter()
-        self.por_ataque = Counter()
+        if politica["acao_por_omissao"] not in ACOES:
+            raise ValueError("Ação por omissão inválida")
+        self.limites = limites(politica)
         agora = time.monotonic()
-        self.ultimo_stats = agora
+        self.servicos = (PoliticaServicos(politica, agora)
+                         if "servicos_permitidos" in politica else None)
+        self.bloqueios = {}
+        self.alertas = {}         # (detetor, alvo) -> (trial_id, ataque, expira)
         self.ultima_limpeza = agora
 
-    # ------------------------------------------------------------ decisao
     def decidir(self, ctx):
-        self.tick(ctx.tempo_mono)
+        expiracoes = self.tick(ctx.tempo_mono)
         src = ctx.ip.src
+        chave = (ctx.zona_entrada, src)
+        permissao = self.servicos.avaliar(ctx) if self.servicos else None
+        if permissao is not None and not permissao.permitida:
+            return Resultado(Decisao("drop", permissao.motivo, "politica", permissao.ataque),
+                             expiracoes=expiracoes)
 
-        # 1. bloqueio temporario ativo
-        bloqueio = self.bloqueios.get(src)
-        if bloqueio and bloqueio["expira"] > ctx.tempo_mono:
-            restante = bloqueio["expira"] - ctx.tempo_mono
-            return Decisao("block", f"bloqueio temporario ativo (faltam {restante:.0f} s)",
-                           bloqueio["detetor"], bloqueio["ataque"],
-                           {"segundos_restantes": round(restante, 1)})
+        bloqueio = self.bloqueios.get(chave)
+        if bloqueio and bloqueio.expira > ctx.tempo_mono:
+            restante = bloqueio.expira - ctx.tempo_mono
+            decisao = Decisao("block", f"bloqueio temporario ativo (faltam {restante:.0f} s)",
+                              bloqueio.detetor, bloqueio.ataque,
+                              {"segundos_restantes": round(restante, 1)})
+            return Resultado(decisao, expiracoes=expiracoes)
 
-        # 2. detetores
+        alertas = []
         candidatas = []
         for detetor in self.detetores:
-            d = detetor.analisar(ctx)
-            if d is None:
+            deteccao = detetor.analisar(ctx)
+            if deteccao is None:
                 continue
-            if d.nova:
-                eventos.deteccao(ctx, d, detetor.modo)
-            if detetor.modo == "enforce":
-                candidatas.append(d)
+            if deteccao.nova:
+                alertas.append((deteccao, detetor.modo))
+            if detetor.modo == "enforce" and deteccao.acao != "allow":
+                candidatas.append(deteccao)
 
-        # 3. a acao mais severa ganha
+        atualizacao = None
         if candidatas:
-            pior = max(candidatas, key=lambda d: SEVERIDADE[d.acao])
+            pior = min(candidatas, key=lambda d: (-SEVERIDADE[d.acao], d.detetor))
+            decisao = Decisao(pior.acao, pior.motivo, pior.detetor, pior.ataque, pior.contadores)
             if pior.acao == "block":
-                alvo = pior.alvo or src
-                self.bloqueios[alvo] = {"expira": ctx.tempo_mono + pior.duracao_s,
-                                        "detetor": pior.detetor, "ataque": pior.ataque}
-            return Decisao(pior.acao, pior.motivo, pior.detetor, pior.ataque, pior.contadores)
+                motivo = self._guardar_bloqueio(pior, ctx, expiracoes)
+                if motivo:
+                    decisao = replace(decisao, acao="drop", motivo=f"{pior.motivo} ({motivo})")
+        elif permissao is not None:
+            decisao = Decisao("allow", permissao.motivo, "politica")
+            atualizacao = permissao.atualizacao
+        else:
+            decisao = Decisao(self.politica["acao_por_omissao"], "politica por omissao", "politica")
 
-        # 4. politica por omissao
-        return Decisao(self.politica["acao_por_omissao"], "politica por omissao", "politica")
+        for deteccao, _ in alertas:
+            self._guardar_alerta(deteccao, ctx, expiracoes)
+        return Resultado(decisao, alertas, expiracoes, atualizacao)
 
-    # ------------------------------------------------------------ registo
-    def registar(self, ctx, decisao):
-        """Atualiza contadores e escreve eventos de enforcement (agregados por segundo)."""
-        self.por_acao[decisao.acao] += 1
-        if decisao.acao != "allow":
-            self.por_ataque[decisao.ataque or "politica"] += 1
-            chave = (decisao.detetor, ctx.ip.src)
-            ultimo = self.ultimo_enf.get(chave)
-            if ultimo is None or ctx.tempo_mono - ultimo[0] >= self.intervalo_enf:
-                agregados = (ultimo[1] if ultimo else 0) + 1
-                eventos.enforcement(ctx, decisao, agregados)
-                self.ultimo_enf[chave] = [ctx.tempo_mono, 0]
-            else:
-                ultimo[1] += 1
+    def confirmar(self, resultado):
+        """Confirma o estado proposto só depois do accept() na fila."""
+        if self.servicos and resultado.decisao.acao == "allow":
+            self.servicos.confirmar(resultado.atualizacao)
 
-    # ------------------------------------------------------------ manutencao
+    def _guardar_bloqueio(self, deteccao, ctx, expiracoes):
+        alvo = deteccao.alvo or ctx.ip.src
+        if alvo != ctx.ip.src:
+            return "o bloqueio deve incidir sobre a origem observada"
+        try:
+            duracao = positivo(deteccao.duracao_s, "duração do bloqueio")
+        except ValueError:
+            return "duração do bloqueio inválida"
+        if duracao > self.limites["max_bloqueio_s"]:
+            return "duração do bloqueio acima do limite"
+        chave = (ctx.zona_entrada, alvo)
+        self._expirar_bloqueios(ctx.tempo_mono, expiracoes)
+        if len(self.bloqueios) >= self.limites["max_bloqueios"]:
+            return "limite de bloqueios atingido"
+        self.bloqueios[chave] = Bloqueio(ctx.tempo_mono + duracao, deteccao.detetor,
+                                         deteccao.ataque, ctx.trial_id)
+        return None
+
+    def _guardar_alerta(self, deteccao, ctx, expiracoes):
+        chave = (deteccao.detetor, deteccao.alerta_alvo or ctx.ip.src)
+        if chave not in self.alertas and len(self.alertas) >= self.limites["max_alertas"]:
+            antigo = next(iter(self.alertas))
+            self._expirar_alerta(antigo, expiracoes, "acompanhamento terminado por limite de alertas")
+        self.alertas[chave] = (ctx.trial_id, deteccao.ataque,
+                               ctx.tempo_mono + self.limites["alerta_s"])
+
+    def _expirar_alerta(self, chave, expiracoes, motivo):
+        detector, alvo = chave
+        trial_id, ataque, _ = self.alertas.pop(chave)
+        expiracoes.alertas.append((detector, ataque, alvo, trial_id, motivo))
+
+    def _expirar_bloqueios(self, agora, expiracoes):
+        for chave in [chave for chave, b in self.bloqueios.items() if b.expira <= agora]:
+            expiracoes.bloqueios.append((chave[1], self.bloqueios.pop(chave)))
+
     def tick(self, agora):
-        """Chamado a cada pacote e pelo ciclo principal (pelo menos 1 vez por segundo,
-        mesmo sem trafego). Emite as estatisticas e faz a manutencao."""
-        if agora - self.ultimo_stats >= self.intervalo_stats:
-            eventos.estatisticas(self.intervalo_stats, self.por_acao, self.por_ataque)
-            self.por_acao.clear()
-            self.por_ataque.clear()
-            self.ultimo_stats = agora
-        self._manutencao(agora)
-
-    def _manutencao(self, agora):
-        """Cerca de 1 vez por segundo: expira bloqueios, alertas e estado antigo."""
+        """Expira estado sem emitir eventos. O adaptador encaminha as observacoes."""
+        expiracoes = Expiracoes()
         if agora - self.ultima_limpeza < 1:
-            return
+            return expiracoes
         self.ultima_limpeza = agora
 
-        for ip in [ip for ip, b in self.bloqueios.items() if b["expira"] <= agora]:
-            eventos.fim_bloqueio(ip, self.bloqueios.pop(ip))
-
+        if self.servicos:
+            self.servicos.expirar(agora)
+        self._expirar_bloqueios(agora, expiracoes)
         for detetor in self.detetores:
             for alvo in detetor.limpar(agora):
-                eventos.deteccao_terminada(detetor, alvo)
-
-        # esquecer origens sem enforcement ha mais de 10 s (limita a memoria,
-        # importante com origens falsificadas aleatorias, ex. SYN flood)
-        for chave in [c for c, u in self.ultimo_enf.items() if agora - u[0] > 10]:
-            del self.ultimo_enf[chave]
+                chave = (detetor.nome, alvo)
+                if chave in self.alertas:
+                    self._expirar_alerta(chave, expiracoes, "indicador voltou abaixo do limite")
+        for chave in [chave for chave, (_, _, prazo) in self.alertas.items() if prazo <= agora]:
+            self._expirar_alerta(chave, expiracoes, "prazo de acompanhamento do alerta expirou")
+        return expiracoes

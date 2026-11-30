@@ -33,6 +33,7 @@ class Contexto:
     if_saida: str         # interface por onde vai sair
     zona_entrada: str     # zona da interface de entrada (ex. "clientes")
     zona_saida: str       # zona da interface de saida (ex. "servidores")
+    trial_id: Optional[str] = None  # associado ao pacote na observacao
 
     def trafego(self) -> Dict[str, Any]:
         """Campos 'Traffic' do evento (secao 6.2 do enunciado)."""
@@ -41,10 +42,15 @@ class Contexto:
             "src": ip.src,
             "dst": ip.dst,
             "proto": PROTOCOLOS.get(ip.proto, str(ip.proto)),
-            "in_if": self.if_entrada,
-            "out_if": self.if_saida,
-            "direction": f"{self.zona_entrada}->{self.zona_saida}",
         }
+        if self.if_entrada and self.if_entrada != "?":
+            t["in_if"] = self.if_entrada
+        if self.if_saida and self.if_saida != "?":
+            t["out_if"] = self.if_saida
+        if (self.zona_entrada, self.zona_saida) in (
+            ("clientes", "servidores"), ("servidores", "clientes"),
+        ):
+            t["direction"] = f"{self.zona_entrada}->{self.zona_saida}"
         if TCP in ip:
             t["sport"] = ip[TCP].sport
             t["dport"] = ip[TCP].dport
@@ -67,6 +73,7 @@ class Deteccao:
     severidade: str = "medium"    # low / medium / high
     alvo: Optional[str] = None    # IP a bloquear (acao "block"); por omissao, a origem
     duracao_s: float = 0          # duracao do bloqueio temporario (acao "block")
+    alerta_alvo: Optional[str] = None  # chave usada em limpar(); por omissao, a origem
 
 
 class Detetor:
@@ -88,6 +95,6 @@ class Detetor:
         """Chamado cerca de 1 vez por segundo.
 
         Deve esquecer estado antigo (para a memoria nao crescer sem limite)
-        e devolver a lista de alvos cujo alerta terminou.
+        e devolver as chaves dos alertas que terminaram (ver Deteccao.alerta_alvo).
         """
         return []

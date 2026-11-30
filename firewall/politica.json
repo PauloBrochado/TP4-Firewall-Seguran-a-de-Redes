@@ -1,5 +1,5 @@
 {
-  "acao_por_omissao": "allow",
+  "perfil_por_omissao": "defendida",
 
   "zonas": {
     "clientes": "10.44.10.0/24",
@@ -9,11 +9,55 @@
   "intervalo_estatisticas_s": 5,
   "intervalo_eventos_enforcement_s": 1,
 
+  "servicos": {
+    "http": {
+      "entrada": "clientes", "saida": "servidores",
+      "destino": "10.44.30.10", "protocolo": "tcp", "porta": 80
+    },
+    "icmp_diagnostico": {
+      "entrada": "clientes", "saida": "servidores",
+      "destino": "10.44.30.10", "protocolo": "icmp"
+    },
+    "telnet": {
+      "entrada": "clientes", "saida": "servidores",
+      "destino": "10.44.30.10", "protocolo": "tcp", "porta": 23,
+      "duracao_s": 600,
+      "rotulo_bloqueio": "telnet_password_sniffing"
+    }
+  },
+
+  "perfis": {
+    "defendida": {"permitir": ["http", "icmp_diagnostico"]},
+    "ensaio_telnet": {"permitir": ["http", "icmp_diagnostico", "telnet"]},
+    "diagnostico_observacao": {
+      "permitir": ["http", "icmp_diagnostico"],
+      "modos_detetores": {"exemplo_icmp_rajada": "detect_only"}
+    },
+    "diagnostico_defesa": {
+      "permitir": ["http", "icmp_diagnostico"],
+      "modos_detetores": {"exemplo_icmp_rajada": "enforce"}
+    }
+  },
+
+  "limites": {
+    "max_ligacoes": 4096,
+    "syn_s": 10,
+    "tcp_s": 120,
+    "fecho_tcp_s": 15,
+    "icmp_s": 5,
+    "max_alertas": 1024,
+    "alerta_s": 120,
+    "max_bloqueios": 256,
+    "max_bloqueio_s": 120,
+    "max_agregados": 2048
+  },
+
   "detetores": {
     "exemplo_icmp_rajada": {
-      "modo": "enforce",
+      "modo": "off",
       "janela_s": 5,
-      "max_pacotes": 20
+      "max_pacotes": 20,
+      "max_origens": 1024
     }
   }
 }

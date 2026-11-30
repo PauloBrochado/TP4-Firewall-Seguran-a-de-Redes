@@ -1,87 +1,87 @@
-# TP4 - Firewall programavel - topologia do laboratorio
-#
-#   cliente  (10.44.10.10) --+                                    +-- servidor (10.44.30.10)
-#                            +-- lan-clientes -- firewall -- lan-servidores
-#   atacante (10.44.10.20) --+   10.44.10.0/24   .254 / .254   10.44.30.0/24
-#
-# As duas redes sao "internal": nao tem saida para fora da VM.
-# Cada host usa a firewall (.254) como rota por omissao, por isso o trafego
-# entre as duas redes e obrigado a passar por ela.
-
-version: "3.7"     # 3.7 e necessario para a opcao "init"
+version: "3.7" # Compatibilidade com docker-compose v1 na VM SEED.
 
 services:
   cliente:
     image: handsonsecurity/seed-ubuntu:large
     container_name: tp4-cliente
-    hostname: cliente
-    tty: true
+    cap_drop: [ALL]
     cap_add:
-      - NET_ADMIN          # para alterar a rota por omissao
+      - NET_ADMIN
+      - NET_RAW # ping de diagnóstico
     networks:
       lan-clientes:
         ipv4_address: 10.44.10.10
-    command: bash -c "
-        ip route replace default via 10.44.10.254 &&
-        tail -f /dev/null
-      "
+    command:
+      - /bin/sh
+      - -ec
+      - |
+        ip -4 route replace 10.44.30.0/24 via 10.44.10.254
+        exec sleep infinity
 
   atacante:
     image: handsonsecurity/seed-ubuntu:large
     container_name: tp4-atacante
-    hostname: atacante
-    tty: true
     cap_add:
-      - NET_ADMIN          # alterar rotas
-      - NET_RAW            # Scapy precisa de raw sockets para forjar pacotes
+      - NET_ADMIN
     volumes:
       - ./ataques:/ataques
     networks:
       lan-clientes:
         ipv4_address: 10.44.10.20
-    command: bash -c "
-        ip route replace default via 10.44.10.254 &&
-        tail -f /dev/null
-      "
+    command:
+      - /bin/sh
+      - -ec
+      - |
+        ip -4 route replace 10.44.30.0/24 via 10.44.10.254
+        exec sleep infinity
 
   firewall:
-    build: ./firewall      # imagem SEED + NetfilterQueue (ver firewall/Dockerfile)
+    build: ./firewall
     image: tp4-firewall
     container_name: tp4-firewall
-    hostname: firewall
-    tty: true
+    cap_drop: [ALL]
     cap_add:
-      - NET_ADMIN          # iptables, NFQUEUE e encaminhamento
-      - NET_RAW            # tcpdump e Scapy
+      - NET_ADMIN # iptables e NFQUEUE
+      - NET_RAW # compatibilidade com iptables-legacy
+      - DAC_OVERRIDE # acesso ao JSONL no volume partilhado da VM
     sysctls:
       - net.ipv4.ip_forward=1
     volumes:
-      - ./firewall:/app    # codigo da firewall (editar no host, sem rebuild)
-      - ./logs:/logs       # eventos JSON
+      - ./firewall:/app:ro
+      - ./logs:/logs
     networks:
       lan-clientes:
         ipv4_address: 10.44.10.254
       lan-servidores:
         ipv4_address: 10.44.30.254
-    init: true             # PID 1 e um mini-init, o Python passa a receber sinais (pkill)
-    command: bash /app/start.sh   # regra NFQUEUE + firewall.py com reinicio automatico
+    init: true
+    command: [bash, /app/start.sh]
+    healthcheck:
+      test: [CMD, bash, /app/start.sh, --check]
+      interval: 5s
+      timeout: 15s
+      retries: 3
+    environment:
+      - TP4_PERFIL
 
   servidor:
     image: handsonsecurity/seed-ubuntu:large
     container_name: tp4-servidor
-    hostname: servidor
-    tty: true
+    cap_drop: [NET_RAW]
     cap_add:
-      - NET_ADMIN          # para alterar a rota por omissao
+      - NET_ADMIN
     networks:
       lan-servidores:
         ipv4_address: 10.44.30.10
-    command: bash -c "
-        ip route replace default via 10.44.30.254 &&
-        /etc/init.d/openbsd-inetd start &&
-        mkdir -p /www && echo 'TP4 servidor OK' > /www/index.html &&
-        cd /www && python3 -m http.server 80
-      "
+    command:
+      - /bin/sh
+      - -ec
+      - |
+        ip -4 route replace 10.44.10.0/24 via 10.44.30.254
+        /etc/init.d/openbsd-inetd start
+        mkdir -p /www
+        printf '%s\n' 'TP4 servidor OK' > /www/index.html
+        exec python3 -m http.server 80 --directory /www
 
 networks:
   lan-clientes:

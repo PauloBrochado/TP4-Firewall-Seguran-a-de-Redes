@@ -3,11 +3,12 @@
 
 Caminho de um pacote:
   kernel (iptables FORWARD -> NFQUEUE 0) -> ciclo select() -> tratar_pacote() -> Motor.decidir()
-  -> detetores -> decisao -> veredito accept/drop devolvido ao kernel
+  -> detetores -> decisao -> veredito no kernel -> registo da acao aplicada
 
 Modulos:
   firewall.py          leitura da fila, contexto do pacote, veredito
-  motor.py             ordem de decisao, bloqueios temporarios, contadores
+  motor.py             ordem de decisao e estado dos detetores
+  telemetria.py        contadores, janelas e falhas de escrita
   eventos.py           formato e escrita dos eventos JSON
   detetores/base.py    contrato entre o nucleo e os detetores
   detetores/*.py       um ficheiro por detetor
@@ -16,18 +17,21 @@ Modulos:
 
 import ipaddress
 import json
+import os
 import select
 import socket
 import subprocess
 import time
+from dataclasses import replace
 
-from netfilterqueue import NetfilterQueue
 from scapy.all import IP
 
 import eventos
 from detetores import carregar
-from detetores.base import Contexto
+from detetores.base import ACOES, Contexto
 from motor import Motor
+from politica import selecionar_perfil
+from telemetria import Telemetria
 
 QUEUE_NUM = 0
 POLITICA = "/app/politica.json"
@@ -47,59 +51,98 @@ def nome_interface(indice):
 
 def mapa_zonas(zonas):
     """Associa cada interface da firewall a uma zona, a partir do seu endereco IP."""
-    saida = subprocess.run(["ip", "-o", "-4", "addr", "show"],
+    saida = subprocess.run(["ip", "-o", "-4", "addr", "show"], check=True,
                            capture_output=True, text=True).stdout
+    redes = {zona: ipaddress.ip_network(rede) for zona, rede in zonas.items()}
     mapa = {}
     for linha in saida.splitlines():
         partes = linha.split()            # ex.: 2: eth0 inet 10.44.10.254/24 ...
-        interface, endereco = partes[1], partes[3]
+        interface, endereco = partes[1].split("@", 1)[0], partes[3]
         ip_interface = ipaddress.ip_interface(endereco).ip
-        for zona, rede in zonas.items():
-            if ip_interface in ipaddress.ip_network(rede):
+        for zona, rede in redes.items():
+            if ip_interface in rede:
+                if interface in mapa and mapa[interface] != zona:
+                    raise ValueError(f"Interface {interface} pertence a várias zonas")
                 mapa[interface] = zona
     return mapa
 
 
-def main():
-    with open(POLITICA) as f:
-        politica = json.load(f)
-    detetores = carregar(politica)
-    motor = Motor(politica, detetores)
-    zonas = mapa_zonas(politica["zonas"])
+class Adaptador:
+    def __init__(self, motor, telemetria, zonas):
+        self.motor = motor
+        self.telemetria = telemetria
+        self.zonas = zonas
 
-    print(f"Zonas: {zonas}", flush=True)
-    print("Detetores: " + ", ".join(f"{d.nome} ({d.modo})" for d in detetores), flush=True)
-
-    def tratar_pacote(pkt):
+    def tratar_pacote(self, pkt):
+        trial_id = eventos.SEM_ENSAIO
+        tempo_mono = time.monotonic()
+        tempo_utc = eventos.agora_utc()
         try:
-            if_entrada = nome_interface(pkt.indev)
-            if_saida = nome_interface(pkt.outdev)
-            ctx = Contexto(
-                ip=IP(pkt.get_payload()),
-                tempo_utc=eventos.agora_utc(),
-                tempo_mono=time.monotonic(),
-                if_entrada=if_entrada,
-                if_saida=if_saida,
-                zona_entrada=zonas.get(if_entrada, "?"),
-                zona_saida=zonas.get(if_saida, "?"),
-            )
-            decisao = motor.decidir(ctx)
-            motor.registar(ctx, decisao)
-        except Exception as e:
-            # Fail-closed: um erro interno descarta o pacote e fica registado
-            eventos.erro(f"{type(e).__name__}: {e}")
+            trial_id = eventos.trial_atual()
+            self.telemetria.tick(tempo_mono, tempo_utc, trial_id)
+            resultado = None
+            if self.telemetria.disponivel:
+                if_entrada = nome_interface(pkt.indev)
+                if_saida = nome_interface(pkt.outdev)
+                ctx = Contexto(
+                    ip=IP(pkt.get_payload()),
+                    tempo_utc=tempo_utc,
+                    tempo_mono=tempo_mono,
+                    if_entrada=if_entrada,
+                    if_saida=if_saida,
+                    zona_entrada=self.zonas.get(if_entrada, "?"),
+                    zona_saida=self.zonas.get(if_saida, "?"),
+                    trial_id=trial_id,
+                )
+                resultado = self.motor.decidir(ctx)
+                if resultado.decisao.acao not in ACOES:
+                    raise ValueError(f"Acao invalida: {resultado.decisao.acao}")
+        except Exception as erro:
+            pkt.drop()
+            self.telemetria.registar_erro(erro, tempo_mono, tempo_utc, trial_id)
+            return
+
+        if resultado is None:
             pkt.drop()
             return
 
+        decisao = resultado.decisao
+        if decisao.acao == "reject":
+            decisao = replace(decisao, acao="drop",
+                              motivo=f"{decisao.motivo} (descarte sem rejeicao explicita)")
+
         if decisao.acao == "allow":
             pkt.accept()
+            self.motor.confirmar(resultado)
         else:
-            # limit, drop e block descartam o pacote.
-            # TODO (nucleo): "reject" deve enviar TCP RST / ICMP unreachable a origem.
             pkt.drop()
+        self.telemetria.registar(ctx, resultado, decisao)
+
+    def tick(self):
+        agora = time.monotonic()
+        tempo_utc = eventos.agora_utc()
+        self.telemetria.tick(agora, tempo_utc, eventos.trial_atual())
+        if self.telemetria.disponivel:
+            expiracoes = self.motor.tick(agora)
+            self.telemetria.registar_expiracoes(expiracoes, agora, tempo_utc)
+
+
+def main():
+    from netfilterqueue import NetfilterQueue
+
+    with open(POLITICA, encoding="utf-8") as f:
+        politica = selecionar_perfil(json.load(f), os.getenv("TP4_PERFIL"))
+    detetores = carregar(politica)
+    zonas = mapa_zonas(politica["zonas"])
+    if "servicos_permitidos" in politica and set(zonas.values()) != set(politica["zonas"]):
+        raise ValueError("Nem todas as zonas da política têm uma interface IPv4")
+    adaptador = Adaptador(Motor(politica, detetores), Telemetria(politica), zonas)
+
+    print(f"Perfil: {politica.get('perfil', 'legado')}, zonas: {zonas}", flush=True)
+    print("Detetores: " + ", ".join(f"{d.nome} ({d.modo})" for d in detetores), flush=True)
 
     nfq = NetfilterQueue()
-    nfq.bind(QUEUE_NUM, tratar_pacote)
+    nfq.bind(QUEUE_NUM, adaptador.tratar_pacote)
     fila = socket.fromfd(nfq.get_fd(), socket.AF_UNIX, socket.SOCK_STREAM)
     print(f"Firewall a escutar a NFQUEUE {QUEUE_NUM}", flush=True)
 
@@ -111,7 +154,7 @@ def main():
             pronto, _, _ = select.select([fila], [], [], 1.0)
             if pronto:
                 nfq.run(block=False)
-            motor.tick(time.monotonic())
+            adaptador.tick()
     except KeyboardInterrupt:
         pass
     finally:
