@@ -23,6 +23,7 @@ services:
     container_name: tp4-atacante
     cap_add:
       - NET_ADMIN
+      - NET_RAW
     volumes:
       - ./ataques:/ataques
     networks:

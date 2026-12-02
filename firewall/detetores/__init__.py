@@ -7,9 +7,13 @@ e acrescentar a sua configuracao em politica.json (secao "detetores").
 from politica import MODOS_DETETOR
 
 from .exemplo_icmp_rajada import ExemploIcmpRajada
+from .tcp_rst import TcpRst
+from .tcp_session_hijacking import TcpSessionHijacking
 
 DISPONIVEIS = {
     ExemploIcmpRajada.nome: ExemploIcmpRajada,
+    TcpRst.nome: TcpRst,
+    TcpSessionHijacking.nome: TcpSessionHijacking,
 }
 
 

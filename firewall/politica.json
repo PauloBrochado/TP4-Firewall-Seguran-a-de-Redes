@@ -58,6 +58,13 @@
       "janela_s": 5,
       "max_pacotes": 20,
       "max_origens": 1024
-    }
+    },
+    "tcp_rst": {
+      "modo": "enforce",
+      "ttl_tolerancia": 3,
+      "expira_s": 120,
+      "max_fluxos": 4096
+    },
+    "tcp_session_hijacking": { "modo": "enforce", "expira_s": 120, "max_fluxos": 4096, "max_seqs_por_fluxo": 512 }
   }
 }
