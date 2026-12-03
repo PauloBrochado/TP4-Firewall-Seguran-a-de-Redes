@@ -14,6 +14,27 @@ falhar() {
     exit 1
 }
 
+selecionar_backend() {
+    # Em kernels recentes (ex. SEED aarch64) o backend 'legacy' do iptables nao
+    # inicializa a tabela filter ("iptables who?"). Escolhe o primeiro backend
+    # que o kernel aceita, preferindo 'legacy' (referencia x86) e caindo para
+    # 'nft'. Idempotente: se o iptables atual ja funciona, nao mexe em nada.
+    iptables -w 5 -L FORWARD -n >/dev/null 2>&1 && return 0
+    local alt
+    for alt in legacy nft; do
+        [[ -x /usr/sbin/iptables-$alt ]] || continue
+        update-alternatives --set iptables "/usr/sbin/iptables-$alt" >/dev/null 2>&1 || continue
+        if [[ -x /usr/sbin/ip6tables-$alt ]]; then
+            update-alternatives --set ip6tables "/usr/sbin/ip6tables-$alt" >/dev/null 2>&1 || true
+        fi
+        if iptables -w 5 -L FORWARD -n >/dev/null 2>&1; then
+            echo "[start.sh] backend iptables: $alt"
+            return 0
+        fi
+    done
+    falhar 'nenhum backend de iptables (legacy/nft) inicializa a tabela filter neste kernel'
+}
+
 verificar_regra() {
     local cadeia primeira
     cadeia=$(iptables -w 5 -S FORWARD) || return 1
@@ -25,6 +46,8 @@ verificar_regra() {
     esac
     iptables -w 5 -C FORWARD "${regra[@]}"
 }
+
+selecionar_backend
 
 if [[ ${1:-} == --check ]]; then
     verificar_regra &&

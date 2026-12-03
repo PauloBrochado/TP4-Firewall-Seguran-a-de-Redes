@@ -17,6 +17,8 @@ sudo bash setup-host.sh apply
 
 Depois de reiniciar a VM, basta voltar a executar `TP4_PERFIL=defendida docker-compose up -d` e `sudo bash setup-host.sh apply`. As regras do host são repostas pelo segundo comando.
 
+A firewall escolhe automaticamente o backend de `iptables` (legacy ou nft) conforme o kernel do host, pelo que arranca também em SEED aarch64 com kernel recente (onde o backend legacy não inicializa a tabela `filter`).
+
 Para verificar o arranque e guardar a prova do pedido HTTP:
 
 ```bash
