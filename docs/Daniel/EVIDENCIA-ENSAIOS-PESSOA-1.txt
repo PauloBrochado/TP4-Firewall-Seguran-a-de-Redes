@@ -1,0 +1,112 @@
+TP4 | Evidência por ensaio da Pessoa 1
+Infraestrutura e firewall
+
+Este registo reúne os resultados já recolhidos para o relatório. Os procedimentos
+e as saídas de referência estão em docs/firewall/VALIDACAO-FIREWALL.md.
+Acrescentar os ensaios de integração, com uma entrada por execução ou repetição.
+
+IDENTIFICAÇÃO DA CÓPIA TESTADA
+
+VM SEED em 30/11/2026. Ubuntu 20.04, x86_64, kernel 5.4.0-54-generic,
+Docker 19.03.8, docker-compose 1.27.4 e iptables 1.8.4 (legacy).
+Foi testada uma cópia extraída do TP4.zip sem metadados Git.
+SHA-256 do ZIP: b72fea65afb92c212db3a3b736c849102f2d5b6639ee6f9a5bc51cd04c1fdb9e
+Imagem da firewall: sha256:523beebcc4787ba7b5d19f1c1f311c1a4d22498348debda2d6ddb82e9bf9dc18
+Commit da versão base publicada: ad642fc. Para identificar a execução na VM,
+usar o ZIP e a imagem acima, que são os artefactos efetivamente identificados.
+O perfil de referência foi defendida. A prova de TCP/23 também usou ensaio_telnet.
+
+WINDOWS | Validação local em três grupos
+
+W1 · Política por serviço
+14 testes unitários passaram. Cobriram HTTP e retorno associado, eco ICMP,
+exceção Telnet com prazo, precedência entre regras e detetores, configuração
+inválida e limites de estado. Fonte: tests/test_politica.py.
+
+W2 · Telemetria e vereditos
+17 testes unitários passaram. Confirmaram ações pendentes publicadas em silêncio,
+fecho por trial_id, um único veredito por pacote e suspensão e retoma das
+permissões durante uma falha de registo. Fonte: tests/test_telemetria.py.
+
+W3 · Infraestrutura simulada
+O guião passou. Cobriu falha na instalação da regra, bypass, ausência de leitor
+ou de uma bridge, reversão parcial, reaplicação e remoção das regras.
+Fonte: tests/test_infra.sh. As mensagens de erro nos casos simulados eram
+esperadas. Os três grupos locais validam lógica e caminhos de erro.
+
+VM SEED | Provas do percurso real
+
+S1 · Arranque, isolamento base e prontidão (validação §2.1)
+Quatro contentores arrancaram. As duas redes eram internas e as rotas de ida
+e volta passavam pela firewall. FORWARD tinha política DROP e enviava tráfego
+para NFQUEUE 0, com leitor ativo. A firewall atingiu o estado healthy.
+O cliente recebeu HTTP 200 em 4,676 ms e o contador da regra avançou de
+0 para 10 pacotes (811 bytes), com zero descartes reportados pela fila.
+A prova cobre a topologia base. O isolamento com a monitorização ligada
+fica por verificar.
+
+S2 · Reaplicação e reversão das regras das bridges (validação §2.2)
+Duas aplicações mantiveram uma regra por bridge em DOCKER-USER. A remoção deixou
+apenas RETURN. A reposição restaurou as duas regras TP4 e o cliente voltou a
+receber a resposta HTTP. A prova cobre as regras na topologia base.
+
+S3 · Política por perfil (validação §2.3)
+Em defendida, HTTP respondeu e o ping recebeu 3 de 3 respostas, com média de
+4,034 ms. A tentativa TCP/23 terminou por timeout (código 124). O JSONL registou
+um evento enforcement com decision=drop e um descarte nas estatísticas.
+Em ensaio_telnet, a mesma tentativa TCP/23 estabeleceu ligação. O perfil
+defendida foi reposto no fim. A prova Telnet verificou o estabelecimento TCP.
+
+S4 · Separação entre ensaios (validação §2.4)
+T91-benign-baseline-1: HTTP passou. O fecho às 21:18:05,993 UTC registou allow: 10.
+T92-benign-baseline-2: o ping recebeu uma resposta em 2,26 ms. O fecho às
+21:18:07,292 UTC registou allow: 2.
+Os dois eventos traffic_stats tinham final: true e by_attack vazio. Os valores
+allow representam pacotes. A prova cobre a associação no produtor.
+
+S5 · Interrupção do leitor da NFQUEUE (validação §2.5)
+Antes da paragem, o HTTP respondeu. Durante a interrupção, um pedido terminou
+por timeout em 1002 ms. Após o relançamento do leitor, o HTTP voltou a responder.
+Os logs mostraram 5,60 s entre a saída do Python e o novo leitor.
+Numa medição separada, houve quatro timeouts consecutivos. O primeiro HTTP 200
+foi observado 5,630 s após a marca de envio de SIGTERM. Este valor depende da
+cadência das sondas e regista a primeira resposta observada.
+
+S6 · Reinício do contentor e da VM (validação §2.5)
+Após reiniciar o contentor, HTTP 200 em 5,078 ms. Após reiniciar a VM, voltar a
+arrancar o Compose e reaplicar as regras do host, HTTP 200 em 6,308 ms.
+Havia leitor ativo na NFQUEUE nas duas verificações.
+
+S7 · Falha de escrita do JSONL (validação §2.6)
+Em sem-ensaio, a firewall registou IsADirectoryError às 21:20:47,420 UTC e
+o pedido HTTP terminou por timeout em 2002 ms. Após restaurar o ficheiro,
+o HTTP respondeu e o JSONL recebeu o evento de recuperação às 21:20:54,196 UTC.
+Mediu-se uma lacuna de 6,776 s entre a deteção da falha de escrita e a
+recuperação registada. A prova cobre o produtor. A classificação de um ensaio
+inconclusivo pelo coletor requer uma repetição com trial_id ativo.
+
+S8 · Carga HTTP ligeira (validação §2.7)
+30 de 30 pedidos receberam HTTP 200. Latência média de 2,910 ms, mediana de
+2,685 ms e intervalo de 2,081 a 5,908 ms. A sequência da NFQUEUE passou de
+100 para 400, com os dois contadores de descarte a zero. Uma amostra registou
+1,15% de CPU e 25,87 MiB de memória. O JSONL cresceu 344 bytes no intervalo.
+Foram pedidos sequenciais com pausas. Estes valores caracterizam apenas a
+carga testada.
+
+PRÓXIMAS ENTRADAS
+
+- Isolamento com a monitorização ligada e disponibilidade medida do lado cliente.
+- Leitura dos eventos, recuperação da recolha e classificação de uma lacuna de
+  escrita durante um ensaio ativo pelo coletor e pelo dashboard.
+- Validação por cenário dos detetores integrados e do tráfego legítimo.
+- Reprodução independente numa cópia limpa na SEED.
+
+Formato para cada execução futura, incluindo repetições ou resultados inesperados
+
+ID e data (UTC):
+Revisão, imagem, ambiente e perfil:
+Objetivo e condições comparadas:
+Resultado esperado e resultado observado:
+Contadores e medições (com unidades):
+Limitações ou anomalias:
+Referência para a saída, logs ou captura de evidência:
