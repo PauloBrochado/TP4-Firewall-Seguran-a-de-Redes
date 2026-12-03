@@ -1,0 +1,81 @@
+TP4 | Evidência por ensaio da Pessoa 2
+SYN Flood e ICMP Spoofing
+
+Este registo reúne os resultados recolhidos para o relatório. O README e o
+checklist em docs/Afonso descrevem a implementação e a validação. Os arquivos
+em scripts/ contêm a configuração, as sondas e os eventos por trial_id.
+
+IDENTIFICAÇÃO DA CÓPIA TESTADA
+
+VM SEED em 03/12/2026. Ubuntu 20.04, x86_64, kernel 5.4.0-54-generic,
+Docker 19.03.8 e docker-compose 1.27.4.
+Imagem da firewall:
+sha256:bc86922a51c0e2b1f99d9f4b2c06545762a8220c85203e77841add0e70c57d8d
+Os ensaios compararam os perfis p2_observacao e defendida. A configuração
+arquivada tem o mesmo SHA-256 nas duas execuções de cada cenário.
+
+VM SEED | Testes em memória e tráfego legítimo
+
+V1 · Política e telemetria
+A execução inicial passou 34 testes Python na SEED. Com os testes de
+telemetria acrescentados, passaram também as execuções selecionadas de
+três testes SYN e dois testes ICMP. Os testes usam uma NFQUEUE simulada.
+Fontes: tests/test_politica.py e tests/test_telemetria.py.
+
+V2 · Referência HTTP no perfil defendida
+P2-baseline-http-20261203T111219Z-19519, às 11:12 UTC.
+10 de 10 pedidos devolveram HTTP 200 com o conteúdo esperado. A latência
+média foi de 6,728 ms. Houve zero descartes por fila cheia e zero na
+entrega ao leitor. A saída foi guardada em logs/evidencia-p2/ na VM.
+
+VM SEED | Ensaios de SYN Flood
+
+Em cada perfil, a emissão registou 20 segmentos SYN e a sonda executou
+10 pedidos HTTP. Os dois ensaios fecharam com final: true. Os contadores
+de perda da NFQUEUE ficaram a zero nos dois perfis.
+
+S1 · Observação
+P2-SYN-OBS-20261203T113401Z, às 11:34 UTC.
+Um alerta em detect_only e zero ações limit. HTTP 200 em 10 de 10 pedidos,
+com latência média de 12,617 ms. A política base descartou 30 segmentos RST.
+
+S2 · Defesa
+P2-SYN-DEF-20261203T113730Z, às 11:37 UTC.
+Um alerta em enforce ao atingir 8 handshakes pendentes da mesma origem.
+Os registos limit contabilizaram 12 SYN descartados. HTTP 200 em 10 de 10
+pedidos, com latência média de 4,938 ms. A política base descartou 18 RST.
+
+Foi feita uma execução por perfil. A diferença de latência observada é
+insuficiente para atribuir uma melhoria à defesa ou extrapolar para outras
+cargas. Fonte: scripts/evidencia-syn-p2.tar.gz.
+
+VM SEED | Ensaios de ICMP Spoofing
+
+Foram emitidos três pedidos ICMP com origem incompatível por perfil.
+Em ambos os ensaios, o JSONL contabilizou o descarte dos três pacotes
+em dois registos drop e fechou com final: true. A captura no servidor
+registou zero pacotes dessa origem. O ping legítimo recebeu três
+respostas em três pedidos nos dois perfis.
+
+I1 · Observação
+P2-ICMP-p2_observacao-20261203T121607Z-4557, às 12:16 UTC.
+Um alerta em detect_only e três pacotes descartados pela política base.
+O ping legítimo teve RTT médio de 2,154 ms.
+
+I2 · Defesa
+P2-ICMP-defendida-20261203T121920Z-6571, às 12:19 UTC.
+Um alerta em enforce e três pacotes descartados pelo detetor icmp_spoofing.
+O ping legítimo teve RTT médio de 1,763 ms.
+
+O caso avaliado foi uma origem incompatível com a zona de entrada. A
+verificação de zona pode deixar passar uma origem falsificada dentro
+da própria sub-rede. O JSONL completo da VM contém uma linha inválida
+fora destes ensaios. A primeira verificação de I1 foi interrompida e
+deixou verificacao.txt vazio. A verificação foi repetida com sucesso
+e os eventos desse ensaio foram exportados.
+Fonte: scripts/evidencia-icmp-p2.tar.gz.
+
+PRÓXIMAS ENTRADAS
+
+- Integrar a configuração, as sondas e os eventos por trial_id com a Pessoa 5.
+- Acrescentar ao relatório as medições, os limites e as referências aos arquivos.
