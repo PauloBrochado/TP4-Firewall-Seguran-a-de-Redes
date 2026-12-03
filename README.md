@@ -41,7 +41,8 @@ As duas redes Docker são internas. O contentor da firewall lê o código em `/a
 
 | Perfil | Comportamento |
 |---|---|
-| `defendida` | HTTP e eco ICMP para o servidor, com retorno associado. |
+| `defendida` | HTTP e eco ICMP para o servidor, com retorno associado e os dois detetores da Pessoa 2 em `enforce`. |
+| `p2_observacao` | As mesmas permissões, com os detetores da Pessoa 2 em `detect_only`. O filtro de origem da política continua ativo. |
 | `ensaio_telnet` | As mesmas permissões, mais TCP/23 para o servidor durante os primeiros 600 s do processo. |
 | `diagnostico_observacao` | Permissões de `defendida` com o detetor ICMP de exemplo em `detect_only`. |
 | `diagnostico_defesa` | Permissões de `defendida` com o exemplo em `enforce`. |
@@ -54,6 +55,28 @@ TP4_PERFIL=defendida docker-compose up -d --no-deps --force-recreate firewall
 ```
 
 Uma mudança de perfil ou um reinício perde o estado em memória e requer ligações novas. Enquanto `ensaio_telnet` estiver selecionado, relançar o processo abre outra janela de 600 s. [Regras e limites](firewall/politica.json)
+
+### Detetores da Pessoa 2
+
+- **SYN Flood (`syn_flooding`).** Em `defendida`, descarta novos SYN quando já há 8 handshakes pendentes da mesma origem para o serviço ou 64 no total para esse destino e porta. Retransmissões autorizadas, handshakes em curso e ligações abertas seguem a política TCP. Uma vaga é libertada quando o handshake termina, quando o serviço recusa a ligação com RST válido ou quando o estado expira (10 s por omissão). O alerta fecha após 10 s sem novas admissões em excesso. Os limiares são iniciais e devem ser ajustados com a baseline da VM. [Detetor SYN Flood](firewall/detetores/syn_flooding.py)
+- **ICMP Spoofing (`icmp_spoofing`).** Regista ICMP cuja origem IPv4 declarada não pertence à rede da interface de entrada ou corresponde ao endereço de rede ou broadcast da zona. Em `defendida`, a ação `drop` é atribuída ao detetor. Em `p2_observacao`, o descarte continua a ser atribuído à política base. A deteção cobre origens incoerentes entre zonas. Uma origem falsificada dentro da própria sub-rede pode passar esta verificação. [Detetor ICMP Spoofing](firewall/detetores/icmp_spoofing.py)
+
+Os testes Python constroem os pacotes em memória e exercitam o motor com relógio controlado. Na VM, a validação do SYN Flood deve comparar sucesso e latência HTTP e perdas da NFQUEUE. Para ICMP, confirmar o ping legítimo e a atribuição do descarte no JSONL. [Testes da política](tests/test_politica.py)
+
+#### Validação defensiva na VM SEED
+
+Faz o arranque descrito acima e aguarda que `docker exec tp4-firewall bash /app/start.sh --check` termine com sucesso. Depois, na raiz do projeto:
+
+```bash
+set -o pipefail
+bash scripts/validar-p2.sh 2>&1 | tee logs/validacao-p2.txt
+```
+
+O guião usa a imagem da firewall em execução para correr a suite Python num contentor sem rede. Os testes verificam o descarte de novos SYN em excesso, a continuidade das ligações autorizadas, a expiração do estado, a deteção de origem ICMP incompatível e os resultados nos dois modos. A seguir, o guião verifica o leitor da NFQUEUE, faz um pedido HTTP a partir do cliente e envia três pings legítimos ao servidor. Procura `OK` no resumo do Python, `HTTP 200` com `TP4 servidor OK` e as respostas ao ping. [Guião de validação](scripts/validar-p2.sh)
+
+Esta execução comprova as decisões do motor em memória e a conectividade legítima na VM. Para avaliar o comportamento sob carga na NFQUEUE, são necessárias medições dos ensaios do grupo, incluindo HTTP disponível, latência e perdas da fila.
+
+Para correr apenas um dos cenários em memória, usa `bash scripts/testar-p2-em-memoria.sh syn` ou `bash scripts/testar-p2-em-memoria.sh icmp`. [Checklist da Pessoa 2](docs/Pessoa-2/CHECKLIST-SYN-FLOOD-E-ICMP-SPOOFING.md)
 
 ## Associar os eventos a um ensaio
 

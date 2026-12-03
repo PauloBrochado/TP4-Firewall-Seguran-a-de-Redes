@@ -1,6 +1,7 @@
 """Perfis de serviço e autorização de IPv4 com estado de retorno."""
 
 import ipaddress
+from collections import Counter
 from dataclasses import dataclass, replace
 from math import isfinite
 from typing import Optional
@@ -93,12 +94,16 @@ class Permissao:
     motivo: str
     ataque: Optional[str] = None
     atualizacao: Optional[tuple] = None
+    origem_incompativel: bool = False
+    pendentes_syn: Optional[tuple] = None
 
 
 class PoliticaServicos:
     def __init__(self, politica, agora):
         self.limites = limites(politica)
         self.estados = {}
+        self.syn_por_servico = Counter()
+        self.syn_por_origem = Counter()
         self.zonas = {zona: ipaddress.IPv4Network(rede) for zona, rede in politica["zonas"].items()}
         redes = list(self.zonas.values())
         if len(redes) < 2 or any(rede.overlaps(outra) for i, rede in enumerate(redes)
@@ -145,10 +150,11 @@ class PoliticaServicos:
 
         if ip.version != 4 or ip.frag or ip.flags.MF:
             return Permissao(False, "IPv4 sem fragmentos requerido pela política")
-        for endereco, rede in ((ip.src, entrada), (ip.dst, saida)):
+        for origem, endereco, rede in ((True, ip.src, entrada), (False, ip.dst, saida)):
             ip_endereco = ipaddress.IPv4Address(endereco)
             if ip_endereco not in rede or ip_endereco in (rede.network_address, rede.broadcast_address):
-                return Permissao(False, "endereço incompatível com a zona do percurso")
+                return Permissao(False, "endereço incompatível com a zona do percurso",
+                                 origem_incompativel=origem)
 
         if ip.proto == 6 and isinstance(ip.payload, TCP):
             return self._tcp(ctx, ip.payload)
@@ -170,7 +176,7 @@ class PoliticaServicos:
     def _estado(self, chave, agora):
         estado = self.estados.get(chave)
         if estado and estado.expira <= agora:
-            del self.estados[chave]
+            self.confirmar((chave, None))
             return None
         return estado
 
@@ -205,8 +211,13 @@ class PoliticaServicos:
             return Permissao(False, "TCP sem ligação autorizada ou SYN de abertura")
         ack_cliente = (tcp.seq + 1) % (2 ** 32)
         expira = min(agora + self.limites["syn_s"], regra.expira)
-        return self._novo(direta, Estado("syn", expira, regra.expira, ack_cliente),
-                          f"abertura TCP autorizada para {regra.nome}", agora)
+        permissao = self._novo(direta, Estado("syn", expira, regra.expira, ack_cliente),
+                               f"abertura TCP autorizada para {regra.nome}", agora)
+        permissao.pendentes_syn = (
+            self.syn_por_origem[ip.src, ip.dst, tcp.dport],
+            self.syn_por_servico[ip.dst, tcp.dport],
+        )
+        return permissao
 
     def _tcp_existente(self, chave, estado, tcp, flags, agora, *, retorno):
         if estado.fase in ("syn", "syn_ack"):
@@ -264,6 +275,19 @@ class PoliticaServicos:
         if atualizacao is None:
             return
         chave, estado = atualizacao
+        anterior = self.estados.get(chave)
+        era_pendente = anterior is not None and anterior.fase in ("syn", "syn_ack")
+        fica_pendente = estado is not None and estado.fase in ("syn", "syn_ack")
+        if era_pendente != fica_pendente:
+            _, origem, destino, _, porta = chave
+            variacao = 1 if fica_pendente else -1
+            for contagem, indice in (
+                (self.syn_por_origem, (origem, destino, porta)),
+                (self.syn_por_servico, (destino, porta)),
+            ):
+                contagem[indice] += variacao
+                if contagem[indice] == 0:
+                    del contagem[indice]
         if estado is None:
             self.estados.pop(chave, None)
         else:
@@ -271,4 +295,4 @@ class PoliticaServicos:
 
     def expirar(self, agora):
         for chave in [chave for chave, estado in self.estados.items() if estado.expira <= agora]:
-            del self.estados[chave]
+            self.confirmar((chave, None))

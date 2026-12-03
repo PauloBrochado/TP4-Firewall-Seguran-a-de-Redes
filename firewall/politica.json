@@ -27,7 +27,14 @@
   },
 
   "perfis": {
-    "defendida": {"permitir": ["http", "icmp_diagnostico"]},
+    "defendida": {
+      "permitir": ["http", "icmp_diagnostico"],
+      "modos_detetores": {"syn_flooding": "enforce", "icmp_spoofing": "enforce"}
+    },
+    "p2_observacao": {
+      "permitir": ["http", "icmp_diagnostico"],
+      "modos_detetores": {"syn_flooding": "detect_only", "icmp_spoofing": "detect_only"}
+    },
     "ensaio_telnet": {"permitir": ["http", "icmp_diagnostico", "telnet"]},
     "diagnostico_observacao": {
       "permitir": ["http", "icmp_diagnostico"],
@@ -53,6 +60,15 @@
   },
 
   "detetores": {
+    "syn_flooding": {
+      "modo": "off",
+      "max_pendentes_origem": 8,
+      "max_pendentes_servico": 64,
+      "silencio_s": 10
+    },
+    "icmp_spoofing": {
+      "modo": "off"
+    },
     "exemplo_icmp_rajada": {
       "modo": "off",
       "janela_s": 5,

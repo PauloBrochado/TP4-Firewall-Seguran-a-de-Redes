@@ -162,7 +162,7 @@ Exemplo de fecho parcial após o último pacote. A janela cobre os 0,8 s seguint
 | `expected.success_metric` | texto | Regra para decidir o resultado, definida **antes** do ensaio |
 
 ```json
-{"time": "2026-12-01T10:00:00.000+00:00", "trial_id": "T07-syn_flooding-defended-3", "type": "trial_start", "attack": "syn_flooding", "scenario": "defended", "repetition": 3, "params": {"target": "10.44.30.10:80", "duration_s": 60}, "expected": {"detector": "syn_flooding", "action": "block", "success_metric": "Pelo menos 95% de respostas HTTP 200 com o conteúdo esperado durante o ensaio, tendo a comparação sem mitigação ficado abaixo de 95% em condições equivalentes"}}
+{"time": "2026-12-01T10:00:00.000+00:00", "trial_id": "T07-syn_flooding-defended-3", "type": "trial_start", "attack": "syn_flooding", "scenario": "defended", "repetition": 3, "params": {"target": "10.44.30.10:80", "duration_s": 60}, "expected": {"detector": "syn_flooding", "action": "limit", "success_metric": "Pelo menos 95% de respostas HTTP 200 com o conteúdo esperado durante o ensaio, tendo a comparação sem mitigação ficado abaixo de 95% em condições equivalentes"}}
 ```
 
 ### 4.7 `trial_end` — fim de um ensaio

@@ -11,7 +11,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from scapy.layers.inet import ICMP, IP
+from scapy.layers.inet import ICMP, IP, TCP
 
 FIREWALL = Path(__file__).resolve().parents[1] / "firewall"
 sys.path.insert(0, str(FIREWALL))
@@ -27,8 +27,8 @@ from telemetria import Telemetria
 
 class TestTelemetria(unittest.TestCase):
     def setUp(self):
-        config = json.loads((FIREWALL / "politica.json").read_text(encoding="utf-8"))
-        diagnostico = selecionar_perfil(config, "diagnostico_defesa")
+        self.config = json.loads((FIREWALL / "politica.json").read_text(encoding="utf-8"))
+        diagnostico = selecionar_perfil(self.config, "diagnostico_defesa")
         # Exercita as janelas com a política plana, sem depender de uma regra de serviço.
         self.politica = {**diagnostico, "acao_por_omissao": "allow"}
         del self.politica["servicos_permitidos"]
@@ -56,18 +56,21 @@ class TestTelemetria(unittest.TestCase):
     def gravar(self, linha):
         self.saida.write(linha + "\n")
 
-    def adaptador(self, detetores):
+    def adaptador(self, detetores, *, politica=None):
+        politica = self.politica if politica is None else politica
         ensaio = self.trial
         self.trial = eventos.SEM_ENSAIO
-        adaptador = Adaptador(Motor(self.politica, detetores), Telemetria(self.politica),
+        adaptador = Adaptador(Motor(politica, detetores), Telemetria(politica),
                              {"eth0": "clientes", "eth1": "servidores"})
         self.trial = ensaio
         adaptador.tick()
         return adaptador
 
-    def pacote(self, adaptador, instante, *, destino="10.44.30.10", trial_id=None):
+    def pacote(self, adaptador, instante, *, destino="10.44.30.10", trial_id=None, ip=None):
         self.segundos = instante
         pkt = self.fila(destino)
+        if ip is not None:
+            pkt.get_payload.return_value = bytes(ip)
         with patch.object(eventos, "trial_atual", return_value=trial_id or self.trial):
             adaptador.tratar_pacote(pkt)
         return pkt
@@ -85,6 +88,59 @@ class TestTelemetria(unittest.TestCase):
     def eventos(self, tipo):
         linhas = (json.loads(linha) for linha in self.saida.getvalue().splitlines())
         return [linha for linha in linhas if linha["type"] == tipo]
+
+    def test_syn_flooding_regista_limite_e_fecho_do_ensaio(self):
+        self.config["detetores"]["syn_flooding"]["max_pendentes_origem"] = 1
+        politica = selecionar_perfil(self.config, "defendida")
+        self.trial = ensaio = "T01-syn_flooding-defended-1"
+        adaptador = self.adaptador(carregar(politica), politica=politica)
+
+        ip = IP(src="10.44.10.10", dst="10.44.30.10")
+        primeiro = self.pacote(adaptador, 0.1, ip=ip / TCP(sport=50000, dport=80, flags="S"))
+        segundo = self.pacote(adaptador, 0.2, ip=ip / TCP(sport=50001, dport=80, flags="S"))
+        primeiro.accept.assert_called_once_with()
+        segundo.drop.assert_called_once_with()
+        self.trial = eventos.SEM_ENSAIO
+        self.tick(adaptador, 0.5)
+
+        alerta, = self.eventos("detection")
+        acao, = self.eventos("enforcement")
+        fecho, = [e for e in self.eventos("traffic_stats") if e.get("final")]
+        self.assertEqual((alerta["trial_id"], alerta["attack"], alerta["mode"]),
+                         (ensaio, "syn_flooding", "enforce"))
+        self.assertEqual((acao["trial_id"], acao["detector"], acao["decision"]),
+                         (ensaio, "syn_flooding", "limit"))
+        self.assertEqual(fecho["trial_id"], ensaio)
+        self.assertEqual(fecho["counters"]["by_decision"], {"allow": 1, "limit": 1})
+
+    def test_icmp_spoofing_regista_descarte_nos_dois_perfis(self):
+        for perfil, modo, detetor in (
+            ("defendida", "enforce", "icmp_spoofing"),
+            ("p2_observacao", "detect_only", "politica"),
+        ):
+            with self.subTest(perfil=perfil):
+                self.segundos = 0
+                self.saida.seek(0)
+                self.saida.truncate()
+                self.trial = ensaio = f"T02-icmp_spoofing-{perfil}-1"
+                politica = selecionar_perfil(self.config, perfil)
+                adaptador = self.adaptador(carregar(politica), politica=politica)
+                ip = IP(src="10.44.30.11", dst="10.44.30.10") / ICMP(type=8)
+                self.pacote(adaptador, 0.1, ip=ip).drop.assert_called_once_with()
+                self.pacote(adaptador, 0.2).accept.assert_called_once_with()
+                self.trial = eventos.SEM_ENSAIO
+                self.tick(adaptador, 0.5)
+
+                alerta, = self.eventos("detection")
+                acao, = self.eventos("enforcement")
+                fecho, = [e for e in self.eventos("traffic_stats") if e.get("final")]
+                self.assertEqual((alerta["trial_id"], alerta["attack"], alerta["mode"]),
+                                 (ensaio, "icmp_spoofing", modo))
+                self.assertEqual((acao["trial_id"], acao["detector"], acao["decision"]),
+                                 (ensaio, detetor, "drop"))
+                self.assertEqual(acao["traffic"], alerta["traffic"])
+                self.assertEqual(fecho["trial_id"], ensaio)
+                self.assertEqual(fecho["counters"]["by_decision"], {"allow": 1, "drop": 1})
 
     def test_acoes_pendentes_sao_publicadas_em_silencio(self):
         adaptador = self.adaptador(carregar(self.politica))

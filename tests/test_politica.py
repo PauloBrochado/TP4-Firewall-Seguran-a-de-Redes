@@ -45,6 +45,10 @@ class TestPolitica(unittest.TestCase):
         with patch("motor.time.monotonic", return_value=0):
             return Motor(politica, detetores)
 
+    def motor_p2(self, perfil="defendida"):
+        politica = selecionar_perfil(self.config, perfil)
+        return self.motor(perfil, carregar(politica))
+
     def contexto(self, carga, instante=0, *, retorno=False, origem=None,
                  destino=None, zonas=None, **ip):
         interfaces = ("eth1", "eth0") if retorno else ("eth0", "eth1")
@@ -59,14 +63,14 @@ class TestPolitica(unittest.TestCase):
             motor.confirmar(resultado)
         return resultado
 
-    def abrir_tcp(self, motor, porta=80):
+    def abrir_tcp(self, motor, porta=80, *, inicio=0.1):
         passos = [
             (TCP(sport=50000, dport=porta, flags="S", seq=10), False),
             (TCP(sport=porta, dport=50000, flags="SA", seq=20, ack=11), True),
             (TCP(sport=50000, dport=porta, flags="A", seq=11, ack=21), False),
         ]
         for i, (segmento, retorno) in enumerate(passos):
-            self.assertEqual(self.decidir(motor, segmento, 0.1 + i / 10, retorno=retorno).decisao.acao,
+            self.assertEqual(self.decidir(motor, segmento, inicio + i / 10, retorno=retorno).decisao.acao,
                              "allow")
 
     def test_http_admite_handshake_dados_e_retorno_associado(self):
@@ -143,6 +147,75 @@ class TestPolitica(unittest.TestCase):
         self.assertEqual(self.decidir(motor, resposta, 0.3, retorno=True).decisao.acao, "drop")
         self.assertEqual(self.decidir(motor, ICMP(id=33, seq=7), 0.4).decisao.acao, "allow")
         self.assertEqual(self.decidir(motor, resposta, 6, retorno=True).decisao.acao, "drop")
+
+    def test_icmp_spoofing_atribui_so_origem_incompativel_e_preserva_ping(self):
+        motor = self.motor_p2()
+        pedido = ICMP(id=33, seq=7)
+        invalido = self.decidir(motor, pedido, origem="10.44.30.11")
+        self.assertEqual((invalido.decisao.acao, invalido.decisao.ataque),
+                         ("drop", "icmp_spoofing"))
+        self.assertEqual([modo for _, modo in invalido.alertas], ["enforce"])
+        repetido = self.decidir(motor, pedido, 0.1, origem="10.44.30.12")
+        self.assertEqual(repetido.decisao.ataque, "icmp_spoofing")
+        self.assertEqual(repetido.alertas, [])
+        self.assertEqual(motor.servicos.estados, {})
+        self.assertEqual(self.decidir(motor, pedido, 0.2).decisao.acao, "allow")
+        resposta = ICMP(type=0, id=33, seq=7)
+        self.assertEqual(self.decidir(motor, resposta, 0.3, retorno=True).decisao.acao, "allow")
+        duplicada = self.decidir(motor, resposta, 0.4, retorno=True)
+        self.assertEqual((duplicada.decisao.acao, duplicada.decisao.ataque), ("drop", None))
+        destino_invalido = self.decidir(motor, pedido, 0.5, destino="10.44.30.255")
+        self.assertEqual(destino_invalido.decisao.detetor, "politica")
+
+        observacao = self.motor_p2("p2_observacao")
+        resultado = self.decidir(observacao, pedido, origem="10.44.30.11")
+        self.assertEqual((resultado.decisao.acao, resultado.decisao.detetor), ("drop", "politica"))
+        self.assertEqual([modo for _, modo in resultado.alertas], ["detect_only"])
+
+    def test_syn_flooding_limita_admissoes_sem_impedir_handshake_nem_retransmissao(self):
+        self.config["detetores"]["syn_flooding"].update(
+            max_pendentes_origem=1, max_pendentes_servico=2,
+        )
+        motor = self.motor_p2()
+        abertura = TCP(sport=50000, dport=80, seq=10)
+        outra = TCP(sport=50001, dport=80)
+        self.assertEqual(self.decidir(motor, abertura, 0.1).decisao.acao, "allow")
+        self.assertEqual(self.decidir(motor, abertura, 0.2).decisao.acao, "allow")
+        excesso = self.decidir(motor, outra, 0.3)
+        self.assertEqual((excesso.decisao.acao, excesso.decisao.ataque), ("limit", "syn_flooding"))
+        self.assertEqual(excesso.decisao.contadores["pendentes_origem"], 1)
+        self.assertEqual(len(excesso.alertas), 1)
+        self.assertEqual(len(motor.servicos.estados), 1)
+
+        self.abrir_tcp(motor, inicio=0.4)
+        pedido = TCP(sport=50000, dport=80, flags="PA", seq=11, ack=21) / b"pedido"
+        self.assertEqual(self.decidir(motor, pedido, 0.7).decisao.acao, "allow")
+        self.assertEqual(self.decidir(motor, outra, 0.8).decisao.acao, "allow")
+        self.assertEqual(self.decidir(motor, outra, 0.9, origem="10.44.10.11").decisao.acao,
+                         "allow")
+        excesso = self.decidir(motor, outra, 1, origem="10.44.10.12")
+        self.assertEqual(excesso.decisao.contadores["pendentes_servico"], 2)
+        self.assertEqual(excesso.decisao.contadores["pendentes_origem"], 0)
+        self.assertEqual(excesso.alertas, [])
+        expiracoes = motor.tick(11)
+        self.assertEqual([alvo for _, _, alvo, _, _ in expiracoes.alertas], [f"{SERVIDOR}:80"])
+        self.assertEqual(motor.servicos.syn_por_servico, {})
+        self.assertEqual(motor.servicos.syn_por_origem, {})
+        self.assertEqual(self.decidir(motor, outra, 11.1, origem="10.44.10.12").decisao.acao,
+                         "allow")
+
+    def test_syn_flooding_em_observacao_alerta_sem_limitar_e_reset_liberta_vaga(self):
+        self.config["detetores"]["syn_flooding"]["max_pendentes_origem"] = 1
+        motor = self.motor_p2("p2_observacao")
+        primeira = TCP(sport=50000, dport=80, seq=10)
+        segunda = TCP(sport=50001, dport=80, seq=20)
+        self.assertEqual(self.decidir(motor, primeira).decisao.acao, "allow")
+        excesso = self.decidir(motor, segunda, 0.1)
+        self.assertEqual(excesso.decisao.acao, "allow")
+        self.assertEqual([modo for _, modo in excesso.alertas], ["detect_only"])
+        reset = TCP(sport=80, dport=50000, flags="RA", ack=11)
+        self.assertEqual(self.decidir(motor, reset, 0.2, retorno=True).decisao.acao, "allow")
+        self.assertEqual(motor.servicos.syn_por_servico[SERVIDOR, 80], 1)
 
     def test_telnet_vedado_ou_autorizado_ate_ao_prazo_do_perfil(self):
         syn_telnet = TCP(sport=50000, dport=23, flags="S", seq=10)
@@ -238,7 +311,10 @@ class TestPolitica(unittest.TestCase):
     def test_validacao_de_configuracao_e_perfis_do_diagnostico(self):
         with self.assertRaisesRegex(ValueError, "Perfil desconhecido"):
             selecionar_perfil(self.config, "inexistente")
-        self.assertEqual(carregar(selecionar_perfil(self.config)), [])
+        self.assertEqual(
+            {detetor.nome: detetor.modo for detetor in carregar(selecionar_perfil(self.config))},
+            {"icmp_spoofing": "enforce", "syn_flooding": "enforce"},
+        )
         for perfil, modo in (("diagnostico_defesa", "enforce"),
                              ("diagnostico_observacao", "detect_only")):
             detetor, = carregar(selecionar_perfil(self.config, perfil))

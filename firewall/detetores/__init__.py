@@ -7,9 +7,13 @@ e acrescentar a sua configuracao em politica.json (secao "detetores").
 from politica import MODOS_DETETOR
 
 from .exemplo_icmp_rajada import ExemploIcmpRajada
+from .icmp_spoofing import IcmpSpoofing
+from .syn_flooding import SynFlooding
 
 DISPONIVEIS = {
     ExemploIcmpRajada.nome: ExemploIcmpRajada,
+    IcmpSpoofing.nome: IcmpSpoofing,
+    SynFlooding.nome: SynFlooding,
 }
 
 

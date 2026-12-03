@@ -61,8 +61,7 @@ class Motor:
         chave = (ctx.zona_entrada, src)
         permissao = self.servicos.avaliar(ctx) if self.servicos else None
         if permissao is not None and not permissao.permitida:
-            return Resultado(Decisao("drop", permissao.motivo, "politica", permissao.ataque),
-                             expiracoes=expiracoes)
+            return self._recusa_politica(ctx, permissao, expiracoes)
 
         bloqueio = self.bloqueios.get(chave)
         if bloqueio and bloqueio.expira > ctx.tempo_mono:
@@ -74,12 +73,13 @@ class Motor:
 
         alertas = []
         candidatas = []
+        if permissao is not None and permissao.pendentes_syn is not None:
+            ctx = replace(ctx, pendentes_syn=permissao.pendentes_syn)
         for detetor in self.detetores:
             deteccao = detetor.analisar(ctx)
             if deteccao is None:
                 continue
-            if deteccao.nova:
-                alertas.append((deteccao, detetor.modo))
+            self._recolher_alerta(deteccao, detetor.modo, ctx, alertas, expiracoes)
             if detetor.modo == "enforce" and deteccao.acao != "allow":
                 candidatas.append(deteccao)
 
@@ -97,9 +97,34 @@ class Motor:
         else:
             decisao = Decisao(self.politica["acao_por_omissao"], "politica por omissao", "politica")
 
-        for deteccao, _ in alertas:
-            self._guardar_alerta(deteccao, ctx, expiracoes)
         return Resultado(decisao, alertas, expiracoes, atualizacao)
+
+    def _recusa_politica(self, ctx, permissao, expiracoes):
+        decisao = Decisao("drop", permissao.motivo, "politica", permissao.ataque)
+        alertas = []
+        if permissao.origem_incompativel and ctx.ip.proto == 1:
+            for detetor in self.detetores:
+                deteccao = detetor.analisar_origem_incompativel(ctx)
+                if deteccao is None:
+                    continue
+                self._recolher_alerta(deteccao, detetor.modo, ctx, alertas, expiracoes)
+                if detetor.modo == "enforce" and deteccao.acao == "drop":
+                    decisao = Decisao("drop", deteccao.motivo, deteccao.detetor,
+                                      deteccao.ataque, deteccao.contadores)
+        return Resultado(decisao, alertas, expiracoes)
+
+    def _recolher_alerta(self, deteccao, modo, ctx, alertas, expiracoes):
+        if deteccao.nova is False:
+            return
+        if deteccao.nova is None:
+            chave = (deteccao.detetor, deteccao.alerta_alvo or ctx.ip.src)
+            anterior = self.alertas.get(chave)
+            if anterior is not None:
+                if anterior[0] == ctx.trial_id:
+                    return
+                self._expirar_alerta(chave, expiracoes, "mudança de ensaio")
+        alertas.append((deteccao, modo))
+        self._guardar_alerta(deteccao, ctx, expiracoes)
 
     def confirmar(self, resultado):
         """Confirma o estado proposto só depois do accept() na fila."""
@@ -155,7 +180,7 @@ class Motor:
             for alvo in detetor.limpar(agora):
                 chave = (detetor.nome, alvo)
                 if chave in self.alertas:
-                    self._expirar_alerta(chave, expiracoes, "indicador voltou abaixo do limite")
+                    self._expirar_alerta(chave, expiracoes, "indicador deixou de disparar")
         for chave in [chave for chave, (_, _, prazo) in self.alertas.items() if prazo <= agora]:
             self._expirar_alerta(chave, expiracoes, "prazo de acompanhamento do alerta expirou")
         return expiracoes
