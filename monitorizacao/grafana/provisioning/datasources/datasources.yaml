@@ -1,0 +1,21 @@
+# TP4 - Fontes de dados do Grafana (criadas automaticamente quando o Grafana arranca)
+
+apiVersion: 1
+
+datasources:
+  # O Loki: onde estao as notas da firewall e dos ensaios
+  - name: Loki
+    uid: loki
+    type: loki
+    access: proxy               # e o Grafana (servidor) que fala com o Loki, nao o browser
+    url: http://loki:3100       # "loki" e o nome do servico na rede de monitorizacao
+    isDefault: true
+
+  # O Prometheus: onde esta o historico de up/down dos servicos
+  - name: Prometheus
+    uid: prometheus
+    type: prometheus
+    access: proxy
+    url: http://prometheus:9090
+    jsonData:
+      timeInterval: 5s          # o Prometheus mede de 5 em 5 segundos

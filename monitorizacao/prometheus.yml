@@ -1,0 +1,48 @@
+# TP4 - Configuracao do Prometheus (o "livro de turnos")
+# De 5 em 5 segundos, pede ao blackbox que teste cada servico e guarda o resultado.
+
+global:
+  scrape_interval: 5s         # de quanto em quanto tempo testa
+  evaluation_interval: 5s
+
+scrape_configs:
+  # --- HTTP do servidor ---
+  - job_name: servico_http
+    metrics_path: /probe
+    params:
+      module: [http_2xx]                     # modulo do blackbox.yml
+    static_configs:
+      - targets: ["http://10.44.30.10/"]     # o que testar
+        labels:
+          servico: http
+    relabel_configs: &blackbox_relabel
+      # O Prometheus nao testa o servico diretamente: pede ao blackbox que o faca.
+      # Estas 3 regras transformam "testa X" em "blackbox, testa X por mim".
+      - source_labels: [__address__]
+        target_label: __param_target         # X passa a ser o parametro "target" do pedido
+      - source_labels: [__param_target]
+        target_label: instance               # e fica como etiqueta "instance" no resultado
+      - target_label: __address__
+        replacement: sonda:9115              # o pedido vai para o blackbox (na rede da sonda)
+
+  # --- Telnet do servidor ---
+  - job_name: servico_telnet
+    metrics_path: /probe
+    params:
+      module: [tcp_connect]
+    static_configs:
+      - targets: ["10.44.30.10:23"]
+        labels:
+          servico: telnet
+    relabel_configs: *blackbox_relabel       # as mesmas 3 regras de cima
+
+  # --- SSH do servidor (descomentar quando a Pessoa 1 puser o SSH no servidor) ---
+  # - job_name: servico_ssh
+  #   metrics_path: /probe
+  #   params:
+  #     module: [tcp_connect]
+  #   static_configs:
+  #     - targets: ["10.44.30.10:22"]
+  #       labels:
+  #         servico: ssh
+  #   relabel_configs: *blackbox_relabel

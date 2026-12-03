@@ -1,0 +1,24 @@
+{
+  "_ajuda": "Ficha de ensaio. Copiar este ficheiro para <nome_do_ataque>.json e mudar os valores. Ver ensaios/LEIA-ME.md.",
+
+  "ataque": "exemplo_icmp_rajada",
+  "responsavel": "Pessoa 5 (exemplo da monitorizacao, nao e um ataque das aulas)",
+  "descricao": "Rajada de pings do atacante para o servidor (20 por segundo)",
+
+  "perfis": {
+    "unmitigated": "diagnostico_observacao",
+    "defended": "diagnostico_defesa"
+  },
+
+  "comando": "ping -c 600 -i 0.05 10.44.30.10",
+
+  "verificar": "grep -q ' 0% packet loss' {saida}",
+  "metrica": "todos os pings do atacante passam (0% de perda)",
+
+  "acao_esperada": "limit",
+
+  "antes_s": 10,
+  "duracao_s": 30,
+  "depois_s": 10,
+  "limite_http": 95
+}

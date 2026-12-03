@@ -1,0 +1,17 @@
+# TP4 - Configuracao do blackbox_exporter (o "vigilante")
+# Cada "module" e uma forma de testar um servico.
+
+modules:
+  # Pede a pagina inicial por HTTP. Esta "up" se responder com um codigo 2xx (ex. 200 OK).
+  http_2xx:
+    prober: http
+    timeout: 3s
+    http:
+      preferred_ip_protocol: ip4
+
+  # Tenta abrir uma ligacao TCP. Esta "up" se a ligacao abrir (usado para o Telnet e, mais tarde, o SSH).
+  tcp_connect:
+    prober: tcp
+    timeout: 3s
+    tcp:
+      preferred_ip_protocol: ip4

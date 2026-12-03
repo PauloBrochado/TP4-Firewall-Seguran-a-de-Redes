@@ -1,0 +1,11 @@
+{
+  "_ajuda": "Ensaio so com trafego legitimo (sem ataque). Usar com o cenario baseline.",
+
+  "ataque": "benign",
+  "responsavel": "Pessoa 5",
+  "descricao": "Baseline: o cliente legitimo usa o site e nao ha ataque",
+
+  "antes_s": 10,
+  "duracao_s": 30,
+  "depois_s": 10
+}

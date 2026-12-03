@@ -1,0 +1,17 @@
+# TP4 - Dashboards do Grafana (criados automaticamente quando o Grafana arranca)
+#
+# O Grafana le todos os ficheiros .json desta pasta e cria um dashboard por cada um,
+# dentro da pasta "TP4".
+#
+# Para mudar um dashboard: editar no Grafana, depois Share -> Export -> Save to file,
+# e substituir o .json desta pasta pelo novo (senao as mudancas perdem-se).
+
+apiVersion: 1
+
+providers:
+  - name: tp4
+    folder: TP4
+    type: file
+    allowUiUpdates: true          # deixa editar no Grafana (mas exportar depois para o ficheiro)
+    options:
+      path: /etc/grafana/provisioning/dashboards

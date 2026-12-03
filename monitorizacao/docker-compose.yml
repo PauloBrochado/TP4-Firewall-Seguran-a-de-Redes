@@ -1,0 +1,124 @@
+# TP4 - Monitorizacao (Pessoa 5)
+#
+# Separado do docker-compose.yml do laboratorio, para nao haver conflitos.
+# Arrancar a partir desta pasta:  docker-compose up -d
+#
+# Pecas:
+#   Loki       o "arquivo" das notas
+#   Promtail   o "carteiro": le logs/eventos.jsonl e envia para o Loki
+#   Grafana    o "ecra"
+#   sonda      container ligado a rede dos clientes, com rota para os servidores pela firewall
+#   blackbox   o "vigilante": testa o HTTP e o Telnet do servidor, a partir da sonda
+#   Prometheus o "livro de turnos": guarda os resultados do blackbox ao longo do tempo
+#
+# ATENCAO: o laboratorio (docker-compose.yml da raiz do repositorio) tem de estar ligado ANTES,
+# porque a sonda liga-se a rede tp4-lan-clientes, que e criada por ele.
+#
+# Grafana: abrir no Firefox DA VM em http://localhost:3000
+#          utilizador admin / password tp4admin (laboratorio isolado)
+
+version: "3.7"
+
+services:
+  loki:
+    image: grafana/loki:2.9.8                    # versao fixa, igual a do Promtail
+    container_name: tp4-loki
+    command: -config.file=/etc/loki/loki.yaml    # usa o nosso ficheiro de configuracao
+    volumes:
+      - ./loki.yaml:/etc/loki/loki.yaml:ro       # :ro = so de leitura para o container
+    networks:
+      - monitorizacao
+    restart: unless-stopped                      # volta a arrancar sozinho se cair
+
+  promtail:
+    image: grafana/promtail:2.9.8                # mesma versao do Loki
+    container_name: tp4-promtail
+    command: -config.file=/etc/promtail/promtail.yaml
+    volumes:
+      - ./promtail.yaml:/etc/promtail/promtail.yaml:ro
+      - ../logs:/logs:ro                         # a pasta ~/tp4/logs, so de leitura
+    networks:
+      - monitorizacao
+    depends_on:
+      - loki                                     # arranca depois do Loki
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:10.4.2
+    container_name: tp4-grafana
+    ports:
+      - "127.0.0.1:3000:3000"                    # so acessivel de dentro da VM
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=tp4admin
+      - GF_USERS_ALLOW_SIGN_UP=false             # ninguem cria contas novas
+      - GF_ANALYTICS_REPORTING_ENABLED=false     # nao envia estatisticas para a internet
+      - GF_ANALYTICS_CHECK_FOR_UPDATES=false
+      - GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES=false
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro   # ligacao automatica ao Loki
+      - grafana-dados:/var/lib/grafana                        # guarda os dashboards entre reinicios
+    networks:
+      - monitorizacao
+    depends_on:
+      - loki
+    restart: unless-stopped
+
+  sonda:
+    image: handsonsecurity/seed-ubuntu:large     # mesma imagem das aulas (tem o comando "ip")
+    container_name: tp4-sonda
+    hostname: sonda
+    cap_add:
+      - NET_ADMIN                                # para acrescentar a rota
+    networks:
+      monitorizacao: {}
+      lan-clientes:
+        ipv4_address: 10.44.10.30                # do lado dos clientes, como um utilizador legitimo
+    # Rota so para a rede dos servidores, ATRAVES DA FIREWALL.
+    # A sonda nao encaminha pacotes (ip_forward desligado), por isso nao e um atalho.
+    command: bash -c "
+        ip route replace 10.44.30.0/24 via 10.44.10.254 &&
+        tail -f /dev/null
+      "
+    restart: unless-stopped
+
+  blackbox:
+    image: prom/blackbox-exporter:v0.25.0
+    container_name: tp4-blackbox
+    network_mode: "service:sonda"                # partilha a rede da sonda: os testes saem do lado do cliente
+    command: --config.file=/etc/blackbox/blackbox.yml
+    volumes:
+      - ./blackbox.yml:/etc/blackbox/blackbox.yml:ro
+    depends_on:
+      - sonda
+    restart: unless-stopped
+
+  prometheus:
+    image: prom/prometheus:v2.53.0
+    container_name: tp4-prometheus
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-dados:/prometheus             # guarda o historico entre reinicios
+    networks:
+      - monitorizacao
+    depends_on:
+      - blackbox
+    restart: unless-stopped
+
+volumes:
+  grafana-dados:
+  prometheus-dados:
+
+networks:
+  # Rede do laboratorio, criada pelo ~/tp4/docker-compose.yml (por isso "external")
+  lan-clientes:
+    external: true
+    name: tp4-lan-clientes
+
+  monitorizacao:
+    name: tp4-monitorizacao
+    driver_opts:
+      com.docker.network.bridge.name: br-tp4-mon
+    ipam:
+      config:
+        - subnet: 10.44.40.0/24

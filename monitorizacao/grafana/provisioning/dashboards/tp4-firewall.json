@@ -1,0 +1,543 @@
+{
+  "uid": "tp4-firewall",
+  "title": "TP4 - Firewall",
+  "tags": [
+    "tp4"
+  ],
+  "timezone": "utc",
+  "editable": true,
+  "refresh": "5s",
+  "time": {
+    "from": "now-15m",
+    "to": "now"
+  },
+  "schemaVersion": 39,
+  "version": 3,
+  "graphTooltip": 1,
+  "annotations": {
+    "list": [
+      {
+        "builtIn": 1,
+        "datasource": {
+          "type": "grafana",
+          "uid": "-- Grafana --"
+        },
+        "enable": true,
+        "hide": true,
+        "iconColor": "rgba(0, 211, 255, 1)",
+        "name": "Annotations & Alerts",
+        "type": "dashboard"
+      },
+      {
+        "datasource": {
+          "type": "loki",
+          "uid": "loki"
+        },
+        "enable": true,
+        "hide": false,
+        "iconColor": "red",
+        "name": "Deteções",
+        "expr": "{job=\"firewall\", type=\"detection\", trial_id=~\"$trial_id\"} | json | line_format \"Deteção: {{.attack}} - {{.reason}}\"",
+        "target": {
+          "refId": "Anno",
+          "expr": "{job=\"firewall\", type=\"detection\", trial_id=~\"$trial_id\"} | json | line_format \"Deteção: {{.attack}} - {{.reason}}\""
+        }
+      },
+      {
+        "datasource": {
+          "type": "loki",
+          "uid": "loki"
+        },
+        "enable": true,
+        "hide": false,
+        "iconColor": "blue",
+        "name": "Ensaios (início e fim)",
+        "expr": "{job=\"firewall\", type=~\"trial_start|trial_end\", trial_id=~\"$trial_id\"} | json | line_format \"{{.type}}: {{.trial_id}}\"",
+        "target": {
+          "refId": "Anno",
+          "expr": "{job=\"firewall\", type=~\"trial_start|trial_end\", trial_id=~\"$trial_id\"} | json | line_format \"{{.type}}: {{.trial_id}}\""
+        }
+      }
+    ]
+  },
+  "templating": {
+    "list": [
+      {
+        "name": "trial_id",
+        "label": "Ensaio",
+        "type": "query",
+        "datasource": {
+          "type": "loki",
+          "uid": "loki"
+        },
+        "query": {
+          "type": 1,
+          "label": "trial_id",
+          "stream": "{job=\"firewall\"}",
+          "refId": "LokiVariableQueryEditor-VariableQuery"
+        },
+        "definition": "label_values({job=\"firewall\"}, trial_id)",
+        "includeAll": true,
+        "allValue": ".*",
+        "multi": false,
+        "refresh": 1,
+        "sort": 0,
+        "regex": "",
+        "hide": 0,
+        "current": {
+          "selected": true,
+          "text": "All",
+          "value": "$__all"
+        },
+        "options": []
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "state-timeline",
+      "title": "Serviços acessíveis a um cliente, através da firewall (verde = sim, vermelho = não)",
+      "description": "Testes do blackbox de 5 em 5 s, a partir da sonda (10.44.10.30), do lado dos clientes e atraves da firewall. Vermelho quer dizer que o servico nao esta acessivel: pode estar em baixo OU bloqueado pela politica (no perfil defendida o Telnet e bloqueado de proposito).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "interval": "5s",
+      "gridPos": {
+        "h": 6,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "max by (servico) (probe_success)",
+          "editorMode": "code",
+          "range": true,
+          "legendFormat": "{{servico}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 1
+              }
+            ]
+          },
+          "mappings": [
+            {
+              "type": "range",
+              "options": {
+                "from": 0.5,
+                "to": 1.5,
+                "result": {
+                  "text": "UP",
+                  "color": "green",
+                  "index": 0
+                }
+              }
+            },
+            {
+              "type": "range",
+              "options": {
+                "from": -0.5,
+                "to": 0.5,
+                "result": {
+                  "text": "DOWN",
+                  "color": "red",
+                  "index": 1
+                }
+              }
+            }
+          ],
+          "custom": {
+            "fillOpacity": 80,
+            "lineWidth": 0
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "showValue": "never",
+        "mergeValues": true,
+        "rowHeight": 0.8,
+        "alignValue": "center",
+        "legend": {
+          "showLegend": false,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "single",
+          "sort": "none"
+        }
+      }
+    },
+    {
+      "id": 6,
+      "type": "logs",
+      "title": "Resultados dos ensaios (verde = stopped, amarelo = detected_only/reduced, vermelho = not_detected, azul = benign)",
+      "description": "Notas trial_outcome escritas pelo script de ensaios (monitorizacao/ensaio.py).",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 6
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "expr": "{job=\"firewall\", type=\"trial_outcome\", trial_id=~\"$trial_id\"} | json | label_format level=`{{ if eq .outcome \"stopped\" }}info{{ else if eq .outcome \"not_detected\" }}error{{ else if eq .outcome \"benign\" }}debug{{ else }}warning{{ end }}` | line_format \"{{.trial_id}} | resultado: {{.outcome}} | site durante o ataque: {{.measured_http_success_pct}}% | detecao: {{.measured_detection_delay_s}} s | acao: {{.measured_enforcement_delay_s}} s | {{.notes}}\"",
+          "editorMode": "code",
+          "queryType": "range"
+        }
+      ],
+      "options": {
+        "showTime": true,
+        "wrapLogMessage": true,
+        "sortOrder": "Descending",
+        "enableLogDetails": true,
+        "dedupStrategy": "none",
+        "prettifyLogMessage": false,
+        "showLabels": false,
+        "showCommonLabels": false
+      }
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Tráfego na firewall: permitido vs travado (pacotes a cada 5 s)",
+      "description": "Notas traffic_stats da firewall (uma a cada 5 s).",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "interval": "5s",
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 14
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "expr": "sum(sum_over_time({job=\"firewall\", type=\"traffic_stats\", trial_id=~\"$trial_id\"} | json | unwrap counters_by_decision_allow | __error__=\"\" [$__interval]))",
+          "editorMode": "code",
+          "queryType": "range",
+          "legendFormat": "permitido (allow)"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "expr": "sum(sum_over_time({job=\"firewall\", type=\"traffic_stats\", trial_id=~\"$trial_id\"} | json | unwrap counters_by_decision_limit | __error__=\"\" [$__interval]))",
+          "editorMode": "code",
+          "queryType": "range",
+          "legendFormat": "limitado (limit)"
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "expr": "sum(sum_over_time({job=\"firewall\", type=\"traffic_stats\", trial_id=~\"$trial_id\"} | json | unwrap counters_by_decision_drop | __error__=\"\" [$__interval]))",
+          "editorMode": "code",
+          "queryType": "range",
+          "legendFormat": "descartado (drop)"
+        },
+        {
+          "refId": "D",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "expr": "sum(sum_over_time({job=\"firewall\", type=\"traffic_stats\", trial_id=~\"$trial_id\"} | json | unwrap counters_by_decision_block | __error__=\"\" [$__interval]))",
+          "editorMode": "code",
+          "queryType": "range",
+          "legendFormat": "bloqueado (block)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "bars",
+            "fillOpacity": 80,
+            "lineWidth": 1,
+            "axisSoftMin": 0,
+            "showPoints": "never",
+            "barAlignment": 0
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "decimals": 0,
+          "unit": "none"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "permitido (allow)"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "green"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "limitado (limit)"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "yellow"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "descartado (drop)"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "orange"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "bloqueado (block)"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "red"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom",
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      }
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "Deteções por ataque",
+      "description": "Notas detection da firewall (uma por alerta).",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "interval": "5s",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 22
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "expr": "sum by (attack) (count_over_time({job=\"firewall\", type=\"detection\", trial_id=~\"$trial_id\"} [$__interval]))",
+          "editorMode": "code",
+          "queryType": "range",
+          "legendFormat": "{{attack}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "bars",
+            "fillOpacity": 80,
+            "lineWidth": 1,
+            "axisSoftMin": 0,
+            "showPoints": "never",
+            "barAlignment": 0
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "decimals": 0,
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom",
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      }
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Ações da firewall",
+      "description": "Notas enforcement da firewall (no maximo uma por segundo por detetor e origem).",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "interval": "5s",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 22
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "expr": "sum by (decision) (count_over_time({job=\"firewall\", type=\"enforcement\", trial_id=~\"$trial_id\"} | json [$__interval]))",
+          "editorMode": "code",
+          "queryType": "range",
+          "legendFormat": "{{decision}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "bars",
+            "fillOpacity": 80,
+            "lineWidth": 1,
+            "axisSoftMin": 0,
+            "showPoints": "never",
+            "barAlignment": 0
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "decimals": 0,
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom",
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      }
+    },
+    {
+      "id": 5,
+      "type": "logs",
+      "title": "Lista de eventos (sem as estatísticas)",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "gridPos": {
+        "h": 12,
+        "w": 24,
+        "x": 0,
+        "y": 30
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "expr": "{job=\"firewall\", type=~\"detection|detection_clear|enforcement|error|trial_start|trial_end|trial_outcome\", trial_id=~\"$trial_id\"} | json | line_format \"{{.type}} | ataque={{.attack}} | {{.decision}}{{.proposed_action}} | {{.traffic_src}} -> {{.traffic_dst}} | {{.reason}}\"",
+          "editorMode": "code",
+          "queryType": "range"
+        }
+      ],
+      "options": {
+        "showTime": true,
+        "wrapLogMessage": true,
+        "sortOrder": "Descending",
+        "enableLogDetails": true,
+        "dedupStrategy": "none",
+        "prettifyLogMessage": false,
+        "showLabels": false,
+        "showCommonLabels": false
+      }
+    }
+  ]
+}

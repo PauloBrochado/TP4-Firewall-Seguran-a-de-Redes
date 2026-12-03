@@ -1,0 +1,45 @@
+# TP4 - Configuracao do Promtail (o "carteiro")
+# Le o ficheiro de eventos da firewall e envia cada linha para o Loki.
+
+server:
+  http_listen_port: 9080      # pagina de estado do proprio Promtail
+  grpc_listen_port: 0         # 0 = desligado (nao precisamos)
+
+# Onde o Promtail guarda ate que linha ja leu, para nao reenviar tudo se reiniciar
+positions:
+  filename: /tmp/positions.yaml
+
+# Para onde envia as notas: o Loki, na rede de monitorizacao ("loki" e o nome do servico)
+clients:
+  - url: http://loki:3100/loki/api/v1/push
+
+scrape_configs:
+  - job_name: firewall
+    static_configs:
+      # Um so caderno (docs/contrato-eventos.md, secao 2): a firewall e o script
+      # de ensaios escrevem os dois em logs/eventos.jsonl
+      - targets: [localhost]
+        labels:
+          job: firewall                    # etiqueta fixa usada em todas as pesquisas do Grafana
+          __path__: /logs/eventos.jsonl    # o ficheiro a vigiar (montado da pasta logs/ do repositorio)
+
+    # O que fazer a cada linha antes de a enviar
+    pipeline_stages:
+      # 1. Ler alguns campos do JSON da nota
+      - json:
+          expressions:
+            time: time
+            type: type
+            attack: attack
+            trial_id: trial_id
+
+      # 2. Transformar esses campos em etiquetas (para filtrar rapido no Grafana)
+      - labels:
+          type:
+          attack:
+          trial_id:
+
+      # 3. Usar a hora escrita na nota, em vez da hora a que o Promtail a leu
+      - timestamp:
+          source: time
+          format: RFC3339Nano
