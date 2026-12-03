@@ -12,3 +12,8 @@ __pycache__/
 
 /logs/*
 !/logs/.gitkeep
+!/logs/exemplos/
+/logs/exemplos/*
+!/logs/exemplos/README.md
+!/logs/exemplos/eventos-seed-completo.jsonl
+!/logs/exemplos/http-interrupcao.txt
