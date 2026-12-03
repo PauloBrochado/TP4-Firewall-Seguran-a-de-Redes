@@ -3,10 +3,12 @@
 
 import argparse
 import json
+import sys
 from pathlib import Path
 
 
 def ler_ensaio(ficheiro, trial_id):
+    linhas_invalidas = 0
     with ficheiro.open(encoding="utf-8") as origem:
         for numero, linha in enumerate(origem, start=1):
             if not linha.strip():
@@ -14,11 +16,17 @@ def ler_ensaio(ficheiro, trial_id):
             try:
                 evento = json.loads(linha)
             except json.JSONDecodeError as erro:
-                raise ValueError(f"{ficheiro}:{numero}: linha JSONL inválida") from erro
+                if trial_id in linha:
+                    raise ValueError(f"{ficheiro}:{numero}: linha JSONL inválida deste ensaio") from erro
+                linhas_invalidas += 1
+                continue
             if not isinstance(evento, dict):
                 raise ValueError(f"{ficheiro}:{numero}: era esperado um objeto JSON")
             if evento.get("trial_id") == trial_id:
                 yield evento
+    if linhas_invalidas:
+        print(f"Aviso: {linhas_invalidas} linha(s) JSONL inválida(s) fora deste ensaio.",
+              file=sys.stderr)
 
 
 def main():
