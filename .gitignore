@@ -12,3 +12,7 @@ __pycache__/
 
 /logs/*
 !/logs/.gitkeep
+
+# Saidas dos ataques (podem conter credenciais/payloads de laboratorio)
+ataques/**/saida/*
+!ataques/**/saida/.gitkeep

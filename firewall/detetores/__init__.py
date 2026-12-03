@@ -7,9 +7,11 @@ e acrescentar a sua configuracao em politica.json (secao "detetores").
 from politica import MODOS_DETETOR
 
 from .exemplo_icmp_rajada import ExemploIcmpRajada
+from .reverse_shell import ReverseShell
 
 DISPONIVEIS = {
     ExemploIcmpRajada.nome: ExemploIcmpRajada,
+    ReverseShell.nome: ReverseShell,
 }
 
 

@@ -23,12 +23,24 @@
       "destino": "10.44.30.10", "protocolo": "tcp", "porta": 23,
       "duracao_s": 600,
       "rotulo_bloqueio": "telnet_password_sniffing"
+    },
+    "canal_retorno": {
+      "entrada": "servidores", "saida": "clientes",
+      "destino": "10.44.10.20", "protocolo": "tcp", "porta": 9090
     }
   },
 
   "perfis": {
     "defendida": {"permitir": ["http", "icmp_diagnostico"]},
     "ensaio_telnet": {"permitir": ["http", "icmp_diagnostico", "telnet"]},
+    "reverse_shell_vulneravel": {
+      "permitir": ["http", "icmp_diagnostico", "telnet", "canal_retorno"],
+      "modos_detetores": {"reverse_shell": "detect_only"}
+    },
+    "reverse_shell_defendida": {
+      "permitir": ["http", "icmp_diagnostico", "telnet", "canal_retorno"],
+      "modos_detetores": {"reverse_shell": "enforce"}
+    },
     "diagnostico_observacao": {
       "permitir": ["http", "icmp_diagnostico"],
       "modos_detetores": {"exemplo_icmp_rajada": "detect_only"}
@@ -57,6 +69,11 @@
       "modo": "off",
       "janela_s": 5,
       "max_pacotes": 20,
+      "max_origens": 1024
+    },
+    "reverse_shell": {
+      "modo": "off",
+      "janela_s": 10,
       "max_origens": 1024
     }
   }

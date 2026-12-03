@@ -200,6 +200,10 @@ class PoliticaServicos:
         regra = self._regra(ctx, "tcp", tcp.dport)
         negacao = self._negacao_servico(regra, agora)
         if negacao:
+            # Nova ligacao TCP iniciada pela zona servidores em direcao aos
+            # clientes e o canal de retorno de uma reverse shell (TP2, task 4).
+            if ctx.zona_entrada == "servidores" and ctx.zona_saida == "clientes" and flags == SYN:
+                negacao.ataque = "reverse_shell"
             return negacao
         if flags != SYN or tcp.sport == 0:
             return Permissao(False, "TCP sem ligação autorizada ou SYN de abertura")
@@ -248,7 +252,9 @@ class PoliticaServicos:
             chave = ("icmp", ip.dst, ip.src, icmp.id, icmp.seq)
             if self._estado(chave, agora):
                 return Permissao(True, "resposta ICMP a pedido autorizado", atualizacao=(chave, None))
-            return Permissao(False, "resposta ICMP sem pedido autorizado")
+            # Resposta ICMP sem pedido = eco forjado de um sniff-and-spoof
+            # (TP1, tasks 1.4 e 2.3) a tentar atravessar a firewall.
+            return Permissao(False, "resposta ICMP sem pedido autorizado", "sniff_and_spoof")
         if icmp.type != 8 or icmp.code != 0:
             return Permissao(False, "tipo ICMP fora das regras de diagnóstico")
         regra = self._regra(ctx, "icmp", None)

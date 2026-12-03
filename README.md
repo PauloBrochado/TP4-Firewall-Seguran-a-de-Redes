@@ -41,8 +41,10 @@ As duas redes Docker são internas. O contentor da firewall lê o código em `/a
 
 | Perfil | Comportamento |
 |---|---|
-| `defendida` | HTTP e eco ICMP para o servidor, com retorno associado. |
-| `ensaio_telnet` | As mesmas permissões, mais TCP/23 para o servidor durante os primeiros 600 s do processo. |
+| `defendida` | HTTP e eco ICMP para o servidor, com retorno associado. Contém reverse shell, sniffing de Telnet e sniff-and-spoof por omissão. |
+| `ensaio_telnet` | As mesmas permissões, mais TCP/23 para o servidor durante os primeiros 600 s do processo. Cenário Telnet **sem mitigação**. |
+| `reverse_shell_vulneravel` | Telnet e canal de retorno (TCP/9090) abertos, detetor `reverse_shell` em `detect_only`. Reverse shell **sem mitigação**. |
+| `reverse_shell_defendida` | Igual, com o detetor `reverse_shell` em `enforce` (contém o canal de retorno). |
 | `diagnostico_observacao` | Permissões de `defendida` com o detetor ICMP de exemplo em `detect_only`. |
 | `diagnostico_defesa` | Permissões de `defendida` com o exemplo em `enforce`. |
 
@@ -77,6 +79,25 @@ Este exemplo faz um pedido legítimo na VM, publica o ID por substituição ató
 
 Depois confirma o fecho em `logs/eventos.jsonl`, por exemplo com `grep -F 'T01-benign-baseline-1' logs/eventos.jsonl`. O executor da Pessoa 5 fornece os eventos de início, fim e resultado. O valor `final: true` confirma o fecho da contagem da firewall. [Contrato de eventos](docs/contrato-eventos.md)
 
+## Ataques e defesas (Pessoa 4)
+
+Os cenários **reverse shell**, **sniffing de Telnet** e **sniff-and-spoof**, com
+comandos de execução, perfis a usar e como ler os eventos, estão no guião
+dedicado. Os scripts de ataque vivem em `ataques/<cenario>/` (montados em
+`/ataques` no atacante) e escrevem o seu próprio log em `ataques/<cenario>/saida/`.
+
+```bash
+# marcar um ensaio e correr o ataque (exemplo: reverse shell defendida)
+bash scripts/ensaio.sh T31-reverse_shell-defended-1 -- \
+    docker exec tp4-servidor bash /ataques/reverse_shell/dial_back.sh
+# ver a história dos eventos da firewall desse ensaio
+bash scripts/ver-eventos.sh T31-reverse_shell-defended-1
+```
+
+[Guião dos ataques e defesas](docs/ATAQUES-PESSOA4.md), com matriz de
+rastreabilidade, procedimento por cenário (baseline / sem mitigação / defendida)
+e limitações.
+
 ## Integrar e testar
 
 - **Detetores.** Usar o contrato do núcleo, registar a classe em `firewall/detetores/__init__.py` e configurar o respetivo modo em `firewall/politica.json`. O modo de um perfil pode sobrepor-se à configuração comum. Alterações aos ficheiros montados são lidas depois de reiniciar a firewall. [Interface dos detetores](firewall/detetores/base.py) · [Configuração](firewall/politica.json)
@@ -87,6 +108,7 @@ Depois confirma o fecho em `logs/eventos.jsonl`, por exemplo com `grep -F 'T01-b
 
 | Documento | Conteúdo |
 |---|---|
+| [Ataques e defesas (Pessoa 4)](docs/ATAQUES-PESSOA4.md) | Reverse shell, sniffing de Telnet e sniff-and-spoof: execução, defesa e logs |
 | [Validação da firewall](docs/firewall/VALIDACAO-FIREWALL.md) | Testes no Windows e na SEED, resultados e provas pendentes |
 | [Contrato de eventos](docs/contrato-eventos.md) | Interface de integração da firewall, do coletor e do executor |
 | [Estratégia](docs/ESTRATEGIA-TP4.md) e [plano da equipa](docs/PLANO-TP4.md) | Requisitos, divisão de trabalho e preparação da integração |
