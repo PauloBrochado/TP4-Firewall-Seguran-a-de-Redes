@@ -34,7 +34,18 @@ import datetime
 import os
 import time
 
-from scapy.all import ICMP, IP, Raw, send, sniff
+from scapy.all import ICMP, IP, Raw, conf, send, sniff
+
+# Em alguns kernels (ex. SEED aarch64) o socket de envio por omissao do scapy
+# tenta pôr a interface em modo promiscuo e falha com "Protocol not available".
+# Enviar por socket IP em bruto (L3RawSocket) evita esse caminho; o IP_HDRINCL
+# mantem a origem forjada. Desligar tambem o promiscuo na escuta.
+try:
+    from scapy.all import L3RawSocket
+    conf.L3socket = L3RawSocket
+except Exception:
+    pass
+conf.sniff_promisc = 0
 
 
 def agora():

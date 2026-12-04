@@ -14,25 +14,43 @@ falhar() {
     exit 1
 }
 
+# Binario de iptables escolhido por selecionar_backend. Todas as chamadas a
+# 'iptables' no resto do script passam pela funcao abaixo, que usa este binario.
+IPTABLES_BIN=iptables
+iptables() { command "$IPTABLES_BIN" "$@"; }
+
 selecionar_backend() {
-    # Em kernels recentes (ex. SEED aarch64) o backend 'legacy' do iptables nao
-    # inicializa a tabela filter ("iptables who?"). Escolhe o primeiro backend
-    # que o kernel aceita, preferindo 'legacy' (referencia x86) e caindo para
-    # 'nft'. Idempotente: se o iptables atual ja funciona, nao mexe em nada.
-    iptables -w 5 -L FORWARD -n >/dev/null 2>&1 && return 0
-    local alt
-    for alt in legacy nft; do
-        [[ -x /usr/sbin/iptables-$alt ]] || continue
-        update-alternatives --set iptables "/usr/sbin/iptables-$alt" >/dev/null 2>&1 || continue
-        if [[ -x /usr/sbin/ip6tables-$alt ]]; then
-            update-alternatives --set ip6tables "/usr/sbin/ip6tables-$alt" >/dev/null 2>&1 || true
-        fi
-        if iptables -w 5 -L FORWARD -n >/dev/null 2>&1; then
-            echo "[start.sh] backend iptables: $alt"
+    # Escolhe o binario de iptables que inicializa a tabela filter neste kernel,
+    # usando o binario diretamente (nao depende de update-alternatives, que pode
+    # nao estar registado na imagem). Em SEED aarch64 o backend 'legacy' falha
+    # ("iptables who?") e e preciso o 'nft'; na referencia x86 funciona o legacy.
+    local cand
+    for cand in iptables-nft iptables-legacy iptables; do
+        command -v "$cand" >/dev/null 2>&1 || continue
+        if command "$cand" -w 5 -L FORWARD -n >/dev/null 2>&1; then
+            IPTABLES_BIN=$cand
             return 0
         fi
     done
-    falhar 'nenhum backend de iptables (legacy/nft) inicializa a tabela filter neste kernel'
+    # Nenhum backend inicializou a tabela: despeja diagnostico no log do contentor.
+    {
+        echo "[start.sh] DIAGNOSTICO: nenhum backend de iptables inicializou a tabela filter"
+        ls -l /usr/sbin/iptables* 2>&1 | sed 's/^/[start.sh]   /'
+        for cand in iptables-nft iptables-legacy iptables nft; do
+            if ! command -v "$cand" >/dev/null 2>&1; then
+                echo "[start.sh]   $cand: ausente"
+                continue
+            fi
+            if [[ $cand == nft ]]; then
+                echo "[start.sh]   nft list tables ->"
+                command nft list tables 2>&1 | sed 's/^/[start.sh]     /'
+            else
+                echo "[start.sh]   $cand -L FORWARD ->"
+                command "$cand" -w 5 -L FORWARD -n 2>&1 | sed 's/^/[start.sh]     /'
+            fi
+        done
+    } >&2
+    falhar 'nenhum backend de iptables inicializa a tabela filter neste kernel (ver diagnostico acima)'
 }
 
 verificar_regra() {
@@ -56,6 +74,7 @@ if [[ ${1:-} == --check ]]; then
     exit $?
 fi
 
+echo "[start.sh] backend iptables: $IPTABLES_BIN"
 iptables -w 5 -P FORWARD DROP || falhar 'não foi possível definir FORWARD DROP'
 if ! iptables -w 5 -C FORWARD "${regra[@]}" 2>/dev/null; then
     iptables -w 5 -I FORWARD 1 "${regra[@]}" || falhar 'não foi possível instalar a NFQUEUE 0'

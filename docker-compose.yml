@@ -1,5 +1,3 @@
-version: "3.7" # Compatibilidade com docker-compose v1 na VM SEED.
-
 services:
   cliente:
     image: handsonsecurity/seed-ubuntu:large
@@ -8,6 +6,8 @@ services:
     cap_add:
       - NET_ADMIN
       - NET_RAW # ping de diagnóstico
+    volumes:
+      - ./ataques:/ataques:ro # scripts de ataque corridos no cliente
     networks:
       lan-clientes:
         ipv4_address: 10.44.10.10
@@ -70,6 +70,8 @@ services:
     cap_drop: [NET_RAW]
     cap_add:
       - NET_ADMIN
+    volumes:
+      - ./ataques:/ataques:ro # dial_back.sh corrido no servidor
     networks:
       lan-servidores:
         ipv4_address: 10.44.30.10

@@ -28,7 +28,16 @@ import datetime
 import os
 import sys
 
-from scapy.all import IP, TCP, Raw, send, sniff
+from scapy.all import IP, TCP, Raw, conf, send, sniff
+
+# Enviar por socket IP em bruto evita o modo promiscuo que falha nalguns kernels
+# ("Protocol not available"); o IP_HDRINCL mantem a origem forjada do cliente.
+try:
+    from scapy.all import L3RawSocket
+    conf.L3socket = L3RawSocket
+except Exception:
+    pass
+conf.sniff_promisc = 0
 
 
 def agora():
