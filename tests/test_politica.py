@@ -159,6 +159,24 @@ class TestPolitica(unittest.TestCase):
         self.assertEqual(self.decidir(motor, TCP(sport=50001, dport=80), 600.2).decisao.acao,
                          "allow")
 
+    def test_sniff_and_spoof_resposta_icmp_sem_pedido_e_rotulada(self):
+        motor = self.motor()
+        forjada = ICMP(type=0, id=0x4242, seq=0)
+        decisao = self.decidir(motor, forjada).decisao
+        self.assertEqual((decisao.acao, decisao.detetor, decisao.ataque),
+                         ("drop", "politica", "sniff_and_spoof"))
+
+    def test_reverse_shell_servidor_a_iniciar_ligacao_e_rotulado(self):
+        motor = self.motor()
+        saida = TCP(sport=40000, dport=9090, flags="S", seq=10)
+        decisao = self.decidir(motor, saida, retorno=True).decisao
+        self.assertEqual((decisao.acao, decisao.detetor, decisao.ataque),
+                         ("drop", "politica", "reverse_shell"))
+        self.assertEqual(motor.servicos.estados, {})
+        # Um SYN de saída do cliente (origem não protegida) continua sem rótulo.
+        normal = self.decidir(motor, TCP(sport=40000, dport=9090, flags="S")).decisao
+        self.assertEqual((normal.acao, normal.ataque), ("drop", None))
+
     def test_metadados_e_percurso_sao_validados_antes_dos_detetores(self):
         detetor = Mock(spec=Detetor)
         motor = self.motor(detetores=[detetor])

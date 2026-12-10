@@ -106,6 +106,10 @@ class PoliticaServicos:
             raise ValueError("São necessárias redes IPv4 distintas e sem sobreposição")
         self.permitidos = politica["servicos_permitidos"]
         self.regras = {}
+        # Destinos protegidos: um servidor destes nunca deve INICIAR uma ligação
+        # para fora (só responde). Um SYN com esta origem é a assinatura da etapa
+        # de retorno do reverse shell (ver _tcp).
+        self.servidores_protegidos = set()
         for nome, dados in politica["servicos"].items():
             entrada, saida = dados["entrada"], dados["saida"]
             destino = ipaddress.IPv4Address(dados["destino"])
@@ -133,6 +137,7 @@ class PoliticaServicos:
             ):
                 raise ValueError(f"Rótulo de política inválido no serviço {nome}")
             self.regras[chave] = Regra(nome, expira, rotulo)
+            self.servidores_protegidos.add(str(destino))
 
     def avaliar(self, ctx):
         ip = ctx.ip
@@ -200,6 +205,12 @@ class PoliticaServicos:
         regra = self._regra(ctx, "tcp", tcp.dport)
         negacao = self._negacao_servico(regra, agora)
         if negacao:
+            # Etapa de retorno do reverse shell: um servidor protegido a ABRIR
+            # uma ligação para fora (SYN novo) nunca é legítimo neste lab, porque
+            # os servidores só respondem. Rotula a contenção para a correlação.
+            if negacao.ataque is None and flags == SYN and ip.src in self.servidores_protegidos:
+                return Permissao(False, "servidor protegido a iniciar ligação para fora "
+                                 "(contenção de reverse shell)", "reverse_shell")
             return negacao
         if flags != SYN or tcp.sport == 0:
             return Permissao(False, "TCP sem ligação autorizada ou SYN de abertura")
@@ -248,7 +259,9 @@ class PoliticaServicos:
             chave = ("icmp", ip.dst, ip.src, icmp.id, icmp.seq)
             if self._estado(chave, agora):
                 return Permissao(True, "resposta ICMP a pedido autorizado", atualizacao=(chave, None))
-            return Permissao(False, "resposta ICMP sem pedido autorizado")
+            # Resposta ICMP (echo reply) forjada, sem pedido que a justifique:
+            # assinatura do sniff-and-spoof que tenta entrar na zona protegida.
+            return Permissao(False, "resposta ICMP sem pedido autorizado", "sniff_and_spoof")
         if icmp.type != 8 or icmp.code != 0:
             return Permissao(False, "tipo ICMP fora das regras de diagnóstico")
         regra = self._regra(ctx, "icmp", None)
