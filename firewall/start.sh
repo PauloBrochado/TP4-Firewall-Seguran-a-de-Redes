@@ -14,6 +14,19 @@ falhar() {
     exit 1
 }
 
+# Backend do iptables: o kernel da VM SEED original (5.4) suporta o legacy;
+# kernels recentes (ex.: Ubuntu 26.04) ja nao trazem o ip_tables legacy, por
+# isso usa-se o iptables-nft. A escolha depende so do kernel, logo o arranque
+# e o --check (healthcheck) escolhem sempre o mesmo backend.
+if iptables-legacy -w 5 -S FORWARD >/dev/null 2>&1; then
+    IPT=iptables-legacy
+elif iptables-nft -w 5 -S FORWARD >/dev/null 2>&1; then
+    IPT=iptables-nft
+else
+    falhar 'nem iptables-legacy nem iptables-nft funcionam neste kernel'
+fi
+iptables() { command "$IPT" "$@"; }
+
 verificar_regra() {
     local cadeia primeira
     cadeia=$(iptables -w 5 -S FORWARD) || return 1
@@ -23,7 +36,6 @@ verificar_regra() {
         '-A FORWARD -j NFQUEUE'|'-A FORWARD -j NFQUEUE --queue-num 0') ;;
         *) return 1 ;;
     esac
-    iptables -w 5 -C FORWARD "${regra[@]}"
 }
 
 if [[ ${1:-} == --check ]]; then
@@ -33,8 +45,9 @@ if [[ ${1:-} == --check ]]; then
     exit $?
 fi
 
+echo "[start.sh] Backend: $($IPT --version)"
 iptables -w 5 -P FORWARD DROP || falhar 'não foi possível definir FORWARD DROP'
-if ! iptables -w 5 -C FORWARD "${regra[@]}" 2>/dev/null; then
+if ! iptables -w 5 -S FORWARD | grep -qxE -- '-A FORWARD -j NFQUEUE( --queue-num 0)?'; then
     iptables -w 5 -I FORWARD 1 "${regra[@]}" || falhar 'não foi possível instalar a NFQUEUE 0'
 fi
 
