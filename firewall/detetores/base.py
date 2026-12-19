@@ -34,6 +34,7 @@ class Contexto:
     zona_entrada: str     # zona da interface de entrada (ex. "clientes")
     zona_saida: str       # zona da interface de saida (ex. "servidores")
     trial_id: Optional[str] = None  # associado ao pacote na observacao
+    mac_entrada: Optional[str] = None  # MAC de origem da trama (anti-spoofing IP<->MAC)
 
     def trafego(self) -> Dict[str, Any]:
         """Campos 'Traffic' do evento (secao 6.2 do enunciado)."""

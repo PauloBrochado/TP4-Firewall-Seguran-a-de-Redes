@@ -61,11 +61,15 @@ def selecionar_perfil(config, nome=None):
     if (not isinstance(modos, dict) or modos.keys() - config["detetores"].keys()
             or any(modo not in MODOS_DETETOR for modo in modos.values())):
         raise ValueError(f"Modos de detetor inválidos no perfil {nome}")
+    anti_spoofing = perfil.get("anti_spoofing", "off")
+    if anti_spoofing not in ("off", "enforce"):
+        raise ValueError(f"anti_spoofing inválido no perfil {nome}")
     return {
         **config,
         "perfil": nome,
         "acao_por_omissao": "drop",
         "servicos_permitidos": frozenset(permitidos),
+        "anti_spoofing_modo": anti_spoofing,
         "detetores": {detetor: {**opcoes, "modo": modos.get(detetor, opcoes.get("modo", "enforce"))}
                      for detetor, opcoes in config["detetores"].items()},
     }
@@ -105,6 +109,11 @@ class PoliticaServicos:
                                  for outra in redes[i + 1:]):
             raise ValueError("São necessárias redes IPv4 distintas e sem sobreposição")
         self.permitidos = politica["servicos_permitidos"]
+        # Anti-spoofing IP<->MAC: liga cada IP de origem ao primeiro MAC visto
+        # (IP source guard). Um pacote com esse IP mas outro MAC é spoofing. Fica
+        # desligado por omissão para não quebrar as demos de MITM (ver avaliar).
+        self.anti_spoofing = politica.get("anti_spoofing_modo", "off")
+        self.macs = {}
         self.regras = {}
         # Destinos protegidos: um servidor destes nunca deve INICIAR uma ligação
         # para fora (só responde). Um SYN com esta origem é a assinatura da etapa
@@ -155,11 +164,40 @@ class PoliticaServicos:
             if ip_endereco not in rede or ip_endereco in (rede.network_address, rede.broadcast_address):
                 return Permissao(False, "endereço incompatível com a zona do percurso")
 
+        negacao_mac = self._verificar_mac(ctx)
+        if negacao_mac is not None:
+            return negacao_mac
+
         if ip.proto == 6 and isinstance(ip.payload, TCP):
             return self._tcp(ctx, ip.payload)
         if ip.proto == 1 and isinstance(ip.payload, ICMP):
             return self._icmp(ctx, ip.payload)
         return Permissao(False, "protocolo sem regra ou cabeçalho indisponível")
+
+    def _verificar_mac(self, ctx):
+        """Anti-spoofing IP<->MAC (só com o perfil a aplicá-lo).
+
+        Esta verificação complementa a filtragem de origem por zona (equivalente
+        a strict uRPF), que só separa redes. Dentro da mesma rede, dois hosts têm
+        o mesmo caminho inverso, por isso só o MAC de origem os distingue. Liga
+        cada IP ao primeiro MAC observado e descarta quem reusar esse IP com outro
+        MAC: é o spoofing de um utilizador válido que não deve atravessar.
+
+        Sem MAC disponível (get_hw vazio) a verificação não se aplica a esse
+        pacote, para não descartar tráfego legítimo por falta do dado.
+        """
+        if self.anti_spoofing != "enforce" or not ctx.mac_entrada:
+            return None
+        chave = (ctx.zona_entrada, ctx.ip.src)
+        esperado = self.macs.get(chave)
+        if esperado is None:
+            if len(self.macs) < self.limites["max_ligacoes"]:
+                self.macs[chave] = ctx.mac_entrada
+            return None
+        if esperado != ctx.mac_entrada:
+            return Permissao(False, f"origem {ctx.ip.src} com MAC inconsistente "
+                             f"(ligado a {esperado}, veio {ctx.mac_entrada}): spoofing de IP")
+        return None
 
     def _regra(self, ctx, protocolo, porta):
         return self.regras.get((ctx.zona_entrada, ctx.zona_saida, ctx.ip.dst, protocolo, porta))

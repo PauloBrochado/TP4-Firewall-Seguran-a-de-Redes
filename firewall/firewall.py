@@ -49,6 +49,18 @@ def nome_interface(indice):
     return _nomes_if[indice]
 
 
+def formatar_mac(hw):
+    """MAC de origem da trama (bytes do get_hw da NFQUEUE) em texto, ou None.
+
+    No FORWARD a NFQUEUE costuma expor o endereco de hardware de origem; quando
+    nao esta disponivel (ou nao sao bytes), devolve None e a politica nao aplica
+    a verificacao IP<->MAC a esse pacote.
+    """
+    if not isinstance(hw, (bytes, bytearray)) or len(hw) < 6:
+        return None
+    return ":".join(f"{b:02x}" for b in hw[:6])
+
+
 def mapa_zonas(zonas):
     """Associa cada interface da firewall a uma zona, a partir do seu endereco IP."""
     saida = subprocess.run(["ip", "-o", "-4", "addr", "show"], check=True,
@@ -93,6 +105,7 @@ class Adaptador:
                     zona_entrada=self.zonas.get(if_entrada, "?"),
                     zona_saida=self.zonas.get(if_saida, "?"),
                     trial_id=trial_id,
+                    mac_entrada=formatar_mac(pkt.get_hw() if hasattr(pkt, "get_hw") else None),
                 )
                 resultado = self.motor.decidir(ctx)
                 if resultado.decisao.acao not in ACOES:

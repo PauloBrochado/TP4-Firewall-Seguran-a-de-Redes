@@ -28,6 +28,7 @@
 
   "perfis": {
     "defendida": {"permitir": ["http", "icmp_diagnostico"]},
+    "defendida_antispoof": {"permitir": ["http", "icmp_diagnostico"], "anti_spoofing": "enforce"},
     "ensaio_telnet": {"permitir": ["http", "icmp_diagnostico", "telnet"]},
     "diagnostico_observacao": {
       "permitir": ["http", "icmp_diagnostico"],

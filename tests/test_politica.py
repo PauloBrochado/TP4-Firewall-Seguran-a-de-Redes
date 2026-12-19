@@ -46,12 +46,13 @@ class TestPolitica(unittest.TestCase):
             return Motor(politica, detetores)
 
     def contexto(self, carga, instante=0, *, retorno=False, origem=None,
-                 destino=None, zonas=None, **ip):
+                 destino=None, zonas=None, mac=None, **ip):
         interfaces = ("eth1", "eth0") if retorno else ("eth0", "eth1")
         caminho = ("servidores", "clientes") if retorno else ("clientes", "servidores")
         src, dst = (SERVIDOR, CLIENTE) if retorno else (CLIENTE, SERVIDOR)
         pacote = IP(src=origem or src, dst=destino or dst, **ip) / carga
-        return Contexto(IP(bytes(pacote)), UTC, instante, *interfaces, *(zonas or caminho), ENSAIO)
+        return Contexto(IP(bytes(pacote)), UTC, instante, *interfaces, *(zonas or caminho),
+                        ENSAIO, mac)
 
     def decidir(self, motor, carga, instante=0, **opcoes):
         resultado = motor.decidir(self.contexto(carga, instante, **opcoes))
@@ -176,6 +177,39 @@ class TestPolitica(unittest.TestCase):
         # Um SYN de saída do cliente (origem não protegida) continua sem rótulo.
         normal = self.decidir(motor, TCP(sport=40000, dport=9090, flags="S")).decisao
         self.assertEqual((normal.acao, normal.ataque), ("drop", None))
+
+    def test_anti_spoofing_ligado_bloqueia_spoof_de_utilizador_valido(self):
+        # Perfil com anti-spoofing IP<->MAC: o cliente real liga primeiro e fixa
+        # o seu MAC; o atacante que reusa o IP do cliente com outro MAC é descartado.
+        motor = self.motor("defendida_antispoof")
+        cliente = TCP(sport=50000, dport=80, flags="S", seq=10)
+        self.assertEqual(self.decidir(motor, cliente, 0.1, mac="02:aa:aa:aa:aa:aa").decisao.acao,
+                         "allow")
+        spoof = TCP(sport=50001, dport=80, flags="S", seq=99)
+        bloqueada = self.decidir(motor, spoof, 0.2, mac="02:bb:bb:bb:bb:bb").decisao
+        self.assertEqual((bloqueada.acao, bloqueada.detetor), ("drop", "politica"))
+        self.assertIn("MAC inconsistente", bloqueada.motivo)
+        # O cliente verdadeiro (mesmo MAC) continua a passar.
+        self.assertEqual(self.decidir(motor, TCP(sport=50002, dport=80, flags="S", seq=5), 0.3,
+                                      mac="02:aa:aa:aa:aa:aa").decisao.acao, "allow")
+
+    def test_anti_spoofing_desligado_deixa_passar_o_spoof(self):
+        # Sem o perfil de anti-spoofing (firewall "desligada" para esta defesa) o
+        # mesmo spoof de IP com outro MAC atravessa: prova que a defesa é o que muda.
+        motor = self.motor()
+        self.assertEqual(self.decidir(motor, TCP(sport=50000, dport=80, flags="S", seq=10), 0.1,
+                                      mac="02:aa:aa:aa:aa:aa").decisao.acao, "allow")
+        spoof = TCP(sport=50001, dport=80, flags="S", seq=99)
+        self.assertEqual(self.decidir(motor, spoof, 0.2, mac="02:bb:bb:bb:bb:bb").decisao.acao,
+                         "allow")
+
+    def test_anti_spoofing_sem_mac_disponivel_nao_descarta(self):
+        # Se o get_hw não trouxer MAC, a verificação não se aplica (não parte o lab).
+        motor = self.motor("defendida_antispoof")
+        self.assertEqual(self.decidir(motor, TCP(sport=50000, dport=80, flags="S", seq=10), 0.1,
+                                      mac=None).decisao.acao, "allow")
+        self.assertEqual(self.decidir(motor, TCP(sport=50001, dport=80, flags="S", seq=9), 0.2,
+                                      mac=None).decisao.acao, "allow")
 
     def test_metadados_e_percurso_sao_validados_antes_dos_detetores(self):
         detetor = Mock(spec=Detetor)
