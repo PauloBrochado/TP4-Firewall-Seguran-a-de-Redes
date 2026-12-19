@@ -1,0 +1,10 @@
+# TP4 - Firewall programável — dependências Python
+#
+# Ambiente LOCAL (host) — para correr os testes unitários em qualquer SO
+# (macOS/Windows/Linux). Só é precisa a Scapy.
+scapy==2.8.0
+
+# Dependência SÓ do contentor da firewall (Linux). NÃO instalável em macOS/Windows.
+# É compilada dentro da imagem Docker pelo firewall/Dockerfile e importada de
+# forma lazy em firewall/firewall.py. Deixada aqui apenas como referência.
+# netfilterqueue==1.1.0  ; sys_platform == "linux"

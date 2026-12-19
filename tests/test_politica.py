@@ -243,7 +243,8 @@ class TestPolitica(unittest.TestCase):
         self.assertEqual(motor.alertas, {})
 
         self.config["detetores"]["exemplo_icmp_rajada"].update(max_origens=1, max_pacotes=1)
-        detetor, = carregar(selecionar_perfil(self.config, "diagnostico_defesa"))
+        detetor, = [d for d in carregar(selecionar_perfil(self.config, "diagnostico_defesa"))
+                    if d.nome == "exemplo_icmp_rajada"]
         for _ in range(8):
             detetor.analisar(self.contexto(ICMP()))
         self.assertEqual(len(detetor.historico[CLIENTE]), 2)
@@ -256,10 +257,15 @@ class TestPolitica(unittest.TestCase):
     def test_validacao_de_configuracao_e_perfis_do_diagnostico(self):
         with self.assertRaisesRegex(ValueError, "Perfil desconhecido"):
             selecionar_perfil(self.config, "inexistente")
-        self.assertEqual(carregar(selecionar_perfil(self.config)), [])
+        # As defesas tcp_rst e tcp_session_hijacking estão sempre em enforce; o
+        # detetor de exemplo é o único cuja ativação depende do perfil.
+        nomes_por_omissao = {d.nome for d in carregar(selecionar_perfil(self.config))}
+        self.assertNotIn("exemplo_icmp_rajada", nomes_por_omissao)
+        self.assertEqual(nomes_por_omissao, {"tcp_rst", "tcp_session_hijacking"})
         for perfil, modo in (("diagnostico_defesa", "enforce"),
                              ("diagnostico_observacao", "detect_only")):
-            detetor, = carregar(selecionar_perfil(self.config, perfil))
+            detetor, = [d for d in carregar(selecionar_perfil(self.config, perfil))
+                        if d.nome == "exemplo_icmp_rajada"]
             self.assertEqual(detetor.modo, modo)
         for objeto, chave, valor in (
             (self.config["zonas"], "clientes", "10.44.30.0/24"),
