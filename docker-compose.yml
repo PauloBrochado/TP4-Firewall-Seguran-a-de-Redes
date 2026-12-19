@@ -2,7 +2,7 @@ version: "3.7" # Compatibilidade com docker-compose v1 na VM SEED.
 
 services:
   cliente:
-    image: handsonsecurity/seed-ubuntu:large
+    image: ${SEED_IMAGE:-handsonsecurity/seed-ubuntu:large}
     container_name: tp4-cliente
     cap_drop: [ALL]
     cap_add:
@@ -19,7 +19,7 @@ services:
         exec sleep infinity
 
   atacante:
-    image: handsonsecurity/seed-ubuntu:large
+    image: ${SEED_IMAGE:-handsonsecurity/seed-ubuntu:large}
     container_name: tp4-atacante
     cap_add:
       - NET_ADMIN
@@ -37,7 +37,10 @@ services:
         exec sleep infinity
 
   firewall:
-    build: ./firewall
+    build:
+      context: ./firewall
+      args:
+        SEED_IMAGE: ${SEED_IMAGE:-handsonsecurity/seed-ubuntu:large}
     image: tp4-firewall
     container_name: tp4-firewall
     cap_drop: [ALL]
@@ -66,7 +69,7 @@ services:
       - TP4_PERFIL
 
   servidor:
-    image: handsonsecurity/seed-ubuntu:large
+    image: ${SEED_IMAGE:-handsonsecurity/seed-ubuntu:large}
     container_name: tp4-servidor
     cap_drop: [NET_RAW]
     cap_add:

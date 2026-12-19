@@ -1,4 +1,5 @@
-FROM handsonsecurity/seed-ubuntu:large AS seed
+ARG SEED_IMAGE=handsonsecurity/seed-ubuntu:large
+FROM ${SEED_IMAGE} AS seed
 
 FROM seed AS compilacao
 RUN apt-get update && \
