@@ -101,6 +101,14 @@ cd TP4-Firewall-Seguran-a-de-Redes
 
 A partir daqui, **todos os comandos assumem que estás nesta pasta**.
 
+> **Arquitetura (ARM vs x86).** A firewall e o atacante são construídos a partir
+> de `ubuntu:20.04` (imagem multi-arquitetura), por isso correm **nativos** tanto
+> numa VM ARM (Apple Silicon) como em x86 — a firewall precisa de `iptables`/NFQUEUE
+> nativos para falar com o netfilter do kernel. O cliente e o servidor continuam
+> na imagem SEED (amd64, emulada numa VM ARM, o que é suficiente para eles).
+> Para reproduzir o ambiente SEED original da firewall numa VM x86, arranca com
+> `TP4_FIREWALL_BASE=handsonsecurity/seed-ubuntu:large` à frente dos comandos de build/up.
+
 ---
 
 ## 3. Arrancar o laboratório
@@ -421,7 +429,9 @@ sudo bash setup-host.sh remove
 | Tráfego não passa (100 % perda) | faltou o `setup-host.sh apply` | corre `sudo bash setup-host.sh apply` |
 | `docker: permission denied` | o utilizador ainda não está no grupo `docker` | `sudo usermod -aG docker "$USER"` e **reinicia a sessão** |
 | `docker-compose: command not found` (Ubuntu novo) | só tens o `docker compose` v2 | aplica o atalho da secção 1.2, opção B |
-| A firewall fica `unhealthy` | o `firewall.py` não arrancou / sem leitor na fila | `docker logs tp4-firewall`; confirma com `docker exec tp4-firewall bash /app/start.sh --check` |
+| A firewall fica `unhealthy` ou `Exited` | o `firewall.py` não arrancou / sem leitor na fila | `docker logs tp4-firewall`; confirma com `docker exec tp4-firewall bash /app/start.sh --check` |
+| `nem iptables-legacy nem iptables-nft funcionam neste kernel` | imagem amd64 da firewall numa VM ARM (emulação não fala com o netfilter) | já resolvido: a firewall/atacante usam base `ubuntu:20.04` nativa; refaz o build (`docker compose build firewall`) |
+| `No space left on device` | disco da VM cheio | `docker builder prune -af` e `docker image prune -af`; confirma com `df -h /` |
 | Telnet liga mas sem login | ARP spoofing preso de um teste anterior | `docker-compose up -d --force-recreate cliente atacante` e fecha o `arp_spoof.py` com Ctrl+C |
 | Tudo descartado pela `politica` | a janela de 600 s do `ensaio_telnet` expirou | recria a firewall e corre o teste dentro dos 600 s |
 | `Operation not permitted` no Scapy (atacante) | falta a capacidade `NET_RAW` | já está no `docker-compose.yml`; confirma que não o alteraste |
