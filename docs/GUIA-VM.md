@@ -416,6 +416,8 @@ sudo bash setup-host.sh remove
 
 | Sintoma | Causa provável | Solução |
 |---|---|---|
+| `The container name "/tp4-..." is already in use` | contentores de um arranque anterior (ex.: a pasta mudou de nome) | `docker rm -f tp4-cliente tp4-atacante tp4-firewall tp4-servidor` e volta a fazer `up` |
+| `a network with name tp4-lan-... exists but was not created for project` | redes antigas reutilizadas | aviso inofensivo; para limpar: `docker network rm tp4-lan-clientes tp4-lan-servidores` (com o lab em baixo) |
 | Tráfego não passa (100 % perda) | faltou o `setup-host.sh apply` | corre `sudo bash setup-host.sh apply` |
 | `docker: permission denied` | o utilizador ainda não está no grupo `docker` | `sudo usermod -aG docker "$USER"` e **reinicia a sessão** |
 | `docker-compose: command not found` (Ubuntu novo) | só tens o `docker compose` v2 | aplica o atalho da secção 1.2, opção B |
