@@ -40,6 +40,27 @@ Se a ficha tiver o campo `perfis`, o script confirma que a firewall está no per
 
 ---
 
+---
+
+## Fichas já escritas (7 ataques + baseline)
+
+| Ficha | Ataque | Responsável | Corre pelo `ensaio.py`? |
+|---|---|---|---|
+| `benign.json` | — (baseline) | P5 | Sim (`benign baseline`) |
+| `exemplo_icmp_rajada.json` | rajada de pings (teste) | P5 | Sim |
+| `syn_flooding.json` | SYN flood | P2 Afonso | Sim |
+| `icmp_spoofing.json` | ICMP spoofing | P2 Afonso | Sim |
+| `sniff_and_spoof.json` | sniff-and-spoof | P4 Paulo | Sim |
+| `tcp_rst.json` | TCP RST | P3 Nelson | **Manual** (Telnet + ARP) |
+| `tcp_session_hijacking.json` | session hijacking | P3 Nelson | **Manual** (Telnet + ARP) |
+| `telnet_password_sniffing.json` | sniffing Telnet | P4 Paulo | **Manual** |
+| `reverse_shell.json` | reverse shell | P4 Paulo | **Manual** (Telnet + ARP) |
+
+**Manual** = o ataque precisa de uma sessão Telnet aberta e de ARP spoofing em terminais à parte, por isso não corre sozinho pelo `ensaio.py`. Segue o guia `docs/GUIA-TESTES-ATAQUES.md` e marca o `trial_id` à mão (ver README). O campo `_nota` de cada ficha diz o que é preciso.
+
+**Depende da integração.** As fichas correm quando os detetores e os scripts de ataque de cada colega estiverem no mesmo ramo da firewall, com os scripts em `/ataques/` e os perfis no `politica.json`. Hoje (22 dez 2026) cada parte está no seu ramo.
+
+
 ## 2. O que o script faz
 
 1. (opcional) Corre o comando `preparar` da ficha.

@@ -27,7 +27,8 @@ arrancar a firewall). A firewall consegue escrever nele por ter DAC_OVERRIDE.
 
 Como se decide se o ataque "conseguiu o que queria":
   - se a ficha tem "verificar": corre esse comando na VM no fim do ensaio. Se terminar
-    com sucesso (codigo 0), o ataque conseguiu. {saida} e substituido pelo ficheiro
+    com sucesso (codigo 0), o ataque conseguiu. {trial} e {caderno} sao substituidos pelo
+    trial_id e pelo caminho do logs/eventos.jsonl. {saida} e substituido pelo ficheiro
     com tudo o que o ataque escreveu no ecra.
   - senao: o ataque conseguiu se o site respondeu a menos de limite_http % dos
     pedidos durante o ataque (para ataques que querem deitar o site abaixo).
@@ -388,9 +389,12 @@ def correr_ensaio(ficha, cenario, repeticao):
         notes = (f"FALSO POSITIVO: {len(deteccoes)} detecao(oes) sem ataque"
                  if deteccoes else "sem detecoes (sem falsos positivos)")
     else:
-        detetado = bool(deteccoes_ataque)
+        # Uma defesa de politica (sem detetor) nao escreve "detection", so "enforcement"
+        # com o nome do ataque. Isso tambem prova que a firewall reconheceu o ataque.
+        detetado = bool(deteccoes_ataque or acoes_ataque)
         if ficha["verificar"]:
-            comando = ficha["verificar"].replace("{saida}", str(saida_ataque))
+            comando = (ficha["verificar"].replace("{saida}", str(saida_ataque))
+                       .replace("{trial}", trial_id).replace("{caderno}", str(CADERNO)))
             ataque_conseguiu = subprocess.run(comando, shell=True).returncode == 0
             criterio = f"verificacao do ataque: {'conseguiu' if ataque_conseguiu else 'falhou'}"
         else:

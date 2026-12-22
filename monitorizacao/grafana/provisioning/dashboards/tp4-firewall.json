@@ -12,7 +12,7 @@
     "to": "now"
   },
   "schemaVersion": 39,
-  "version": 3,
+  "version": 4,
   "graphTooltip": 1,
   "annotations": {
     "list": [
@@ -98,7 +98,7 @@
       "id": 1,
       "type": "state-timeline",
       "title": "Serviços acessíveis a um cliente, através da firewall (verde = sim, vermelho = não)",
-      "description": "Testes do blackbox de 5 em 5 s, a partir da sonda (10.44.10.30), do lado dos clientes e atraves da firewall. Vermelho quer dizer que o servico nao esta acessivel: pode estar em baixo OU bloqueado pela politica (no perfil defendida o Telnet e bloqueado de proposito).",
+      "description": "Uma sonda do lado dos clientes tenta, de 5 em 5 segundos, abrir o servidor web e ligar-se ao serviço Telnet, sempre através da firewall. Verde = conseguiu. Vermelho = não conseguiu. No perfil normal o Telnet está fechado de propósito, por isso fica vermelho.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -194,7 +194,7 @@
       "id": 6,
       "type": "logs",
       "title": "Resultados dos ensaios (verde = stopped, amarelo = detected_only/reduced, vermelho = not_detected, azul = benign)",
-      "description": "Notas trial_outcome escritas pelo script de ensaios (monitorizacao/ensaio.py).",
+      "description": "Uma linha por teste, escrita pelo script de ensaios no fim: stopped (detetado e travado), detected_only (detetado mas o ataque resultou), not_detected (não detetado) ou benign (teste sem ataque).",
       "datasource": {
         "type": "loki",
         "uid": "loki"
@@ -231,8 +231,8 @@
     {
       "id": 2,
       "type": "timeseries",
-      "title": "Tráfego na firewall: permitido vs travado (pacotes a cada 5 s)",
-      "description": "Notas traffic_stats da firewall (uma a cada 5 s).",
+      "title": "Tráfego na firewall: pacotes a cada 5 s (barras empilhadas)",
+      "description": "Cada barra é o total de pacotes que passaram pela firewall em 5 segundos, dividido pela decisão. Verde = deixou passar. Amarelo = travado por excesso (limit). Laranja = travado por regra (drop). Vermelho = origem bloqueada (block). A altura total da barra é o total de pacotes.",
       "datasource": {
         "type": "loki",
         "uid": "loki"
@@ -294,11 +294,16 @@
         "defaults": {
           "custom": {
             "drawStyle": "bars",
-            "fillOpacity": 80,
-            "lineWidth": 1,
+            "fillOpacity": 100,
+            "lineWidth": 0,
             "axisSoftMin": 0,
             "showPoints": "never",
-            "barAlignment": 0
+            "barAlignment": 0,
+            "gradientMode": "none",
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            }
           },
           "color": {
             "mode": "palette-classic"
@@ -386,7 +391,7 @@
       "id": 3,
       "type": "timeseries",
       "title": "Deteções por ataque",
-      "description": "Notas detection da firewall (uma por alerta).",
+      "description": "Quantas deteções novas houve em cada intervalo, por ataque. Uma deteção é a firewall a reconhecer o início de um ataque. As linhas vermelhas marcam o mesmo momento.",
       "datasource": {
         "type": "loki",
         "uid": "loki"
@@ -415,11 +420,16 @@
         "defaults": {
           "custom": {
             "drawStyle": "bars",
-            "fillOpacity": 80,
-            "lineWidth": 1,
+            "fillOpacity": 100,
+            "lineWidth": 0,
             "axisSoftMin": 0,
             "showPoints": "never",
-            "barAlignment": 0
+            "barAlignment": 0,
+            "gradientMode": "none",
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            }
           },
           "color": {
             "mode": "palette-classic"
@@ -445,8 +455,8 @@
     {
       "id": 4,
       "type": "timeseries",
-      "title": "Ações da firewall",
-      "description": "Notas enforcement da firewall (no maximo uma por segundo por detetor e origem).",
+      "title": "Ações da firewall: segundos com bloqueio, por tipo (barras empilhadas)",
+      "description": "A firewall escreve no máximo um aviso de bloqueio por segundo para cada tipo de ação. Cada barra conta esses avisos em 5 segundos, por isso vai de 0 a 5 por tipo. Mostra que ação foi tomada e durante quanto tempo, não quantos pacotes (isso está no gráfico do tráfego).",
       "datasource": {
         "type": "loki",
         "uid": "loki"
@@ -475,11 +485,16 @@
         "defaults": {
           "custom": {
             "drawStyle": "bars",
-            "fillOpacity": 80,
-            "lineWidth": 1,
+            "fillOpacity": 100,
+            "lineWidth": 0,
             "axisSoftMin": 0,
             "showPoints": "never",
-            "barAlignment": 0
+            "barAlignment": 0,
+            "gradientMode": "none",
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            }
           },
           "color": {
             "mode": "palette-classic"
@@ -487,7 +502,68 @@
           "decimals": 0,
           "unit": "none"
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "limit"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "yellow"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "drop"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "orange"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "block"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "red"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "reject"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "purple"
+                }
+              }
+            ]
+          }
+        ]
       },
       "options": {
         "legend": {

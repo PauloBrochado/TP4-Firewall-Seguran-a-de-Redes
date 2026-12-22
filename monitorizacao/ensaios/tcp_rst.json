@@ -1,0 +1,22 @@
+{
+  "_ajuda": "TCP RST (Pessoa 3, Nelson). ATAQUE MANUAL: precisa de sessao Telnet aberta + ARP spoofing em terminais separados. Nao corre sozinho pelo ensaio.py.",
+  "ataque": "tcp_rst",
+  "responsavel": "Pessoa 3 (Nelson)",
+  "descricao": "RST forjado com o numero de sequencia certo, para derrubar uma sessao Telnet estabelecida",
+
+  "perfis": {
+    "unmitigated": "ensaio_telnet_observacao",
+    "defended": "ensaio_telnet"
+  },
+
+  "comando": "python3 /ataques/rst_attack.py --iface eth0 --port 23 --direcao para-servidor --desfasar 100",
+
+  "acao_esperada": "drop",
+
+  "antes_s": 10,
+  "duracao_s": 20,
+  "depois_s": 10,
+
+  "_manual": true,
+  "_nota": "sem/com defesa escolhe-se no politica.json, detetores.tcp_rst.modo (detect_only vs enforce), e recria-se a firewall. Antes do ataque: abrir Telnet (T2) e correr arp_spoof.py (T3). Marcar o trial_id a mao (ver README). --desfasar 100 garante a detecao."
+}

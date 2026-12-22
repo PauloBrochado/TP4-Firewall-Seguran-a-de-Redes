@@ -1,0 +1,18 @@
+{
+  "_ajuda": "Sniff-and-spoof, modo firewall (Pessoa 4, Paulo).",
+  "ataque": "sniff_and_spoof",
+  "responsavel": "Pessoa 4 (Paulo)",
+  "descricao": "Respostas ICMP forjadas, sem pedido previo, enviadas atraves da firewall para o servidor",
+  "perfis": {
+    "unmitigated": "defendida",
+    "defended": "defendida"
+  },
+  "comando": "python3 /ataques/sniff_n_spoof.py --modo firewall --servidor 10.44.30.10 --origem 10.44.10.10 --n 10",
+  "acao_esperada": "drop",
+  "antes_s": 10,
+  "duracao_s": 15,
+  "depois_s": 10,
+  "_nota": "A defesa e de politica (sempre ligada): a firewall so deixa passar uma resposta ICMP se houver um pedido em aberto. Como nao ha detetor, a firewall escreve so enforcement/drop com attack=sniff_and_spoof, e o ensaio.py conta isso como detecao. O ataque nao mexe no HTTP, por isso o 'verificar' considera que conseguiu se nenhuma resposta forjada foi descartada neste ensaio.",
+  "verificar": "! grep -F '\"trial_id\": \"{trial}\"' {caderno} | grep -F '\"type\": \"enforcement\"' | grep -qF '\"attack\": \"sniff_and_spoof\"'",
+  "metrica": "as respostas ICMP forjadas passam todas, sem a firewall as descartar durante o ensaio"
+}

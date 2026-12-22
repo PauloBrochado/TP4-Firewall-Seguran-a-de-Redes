@@ -1,0 +1,18 @@
+{
+  "_ajuda": "ICMP spoofing (Pessoa 2, Afonso).",
+  "ataque": "icmp_spoofing",
+  "responsavel": "Pessoa 2 (Afonso)",
+  "descricao": "Pings com um IP de origem incompativel com a rede de entrada (origem falsificada)",
+  "perfis": {
+    "unmitigated": "p2_observacao",
+    "defended": "defendida"
+  },
+  "comando": "python3 /ataques/icmpp2.py --count 5",
+  "acao_esperada": "drop",
+  "antes_s": 10,
+  "duracao_s": 20,
+  "depois_s": 10,
+  "_nota": "O ataque esta limitado pelo proprio script a poucos pacotes (seguranca do laboratorio), por isso nao chega para derrubar o site e a percentagem HTTP nao distingue os cenarios. O 'verificar' considera que o ataque conseguiu se a firewall nao travou nenhum pacote dele neste ensaio (nenhum evento enforcement deste ataque com este trial_id).",
+  "verificar": "! grep -F '\"trial_id\": \"{trial}\"' {caderno} | grep -F '\"type\": \"enforcement\"' | grep -qF '\"attack\": \"icmp_spoofing\"'",
+  "metrica": "os pacotes do ataque passam todos, sem a firewall aplicar drop (icmp_spoofing) durante o ensaio"
+}
