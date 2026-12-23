@@ -13,6 +13,8 @@ Na SEED, foram enviados 20 SYN em cada perfil enquanto a sonda fazia 10 pedidos 
 
 Houve uma execução por perfil. Estes valores descrevem o que se observou e são insuficientes para atribuir a diferença de latência à defesa. [Evidência SYN](../../scripts/evidencia-syn-p2.tar.gz)
 
+**Limite de cobertura.** O contador por origem assume origens estáveis. Num SYN flood com origens falsificadas e aleatórias, cada segmento parece vir de uma origem nova com um só handshake pendente, pelo que o limite por origem deixa de distinguir o ataque; aí só o limite por serviço (64) trava a saturação e, ao ser atingido, pode recusar também aberturas legítimas ao mesmo serviço. A defesa é ainda aplicacional: corre no percurso NFQUEUE→Python, por isso protege o backlog do serviço, mas não impede a saturação da própria firewall sob taxas muito elevadas de pacotes.
+
 ## ICMP Spoofing
 
 A firewall verifica se a origem IPv4 declarada é compatível com a rede da interface de entrada. Quando deteta ICMP de origem incompatível, a política base descarta o pacote. Em `defendida`, o descarte é atribuído ao detetor `icmp_spoofing`. Em `p2_observacao`, o detetor regista o alerta e o descarte é atribuído à política base. A verificação de zona pode deixar passar uma origem falsificada dentro da própria sub-rede. [Detetor ICMP Spoofing](../../firewall/detetores/icmp_spoofing.py)
