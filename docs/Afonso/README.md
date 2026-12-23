@@ -24,6 +24,30 @@ Na SEED, cada perfil registou um alerta e descartou os três pedidos com origem 
 | `p2_observacao` | Política base | 3 | 3/3 |
 | `defendida` | Detetor `icmp_spoofing` | 3 | 3/3 |
 
+### Proteção da origem dentro da rede dos clientes
+
+A proteção no host complementa o detetor acima. À entrada de `br-tp4-cli`, valida os endereços de origem da rede dos clientes pela porta real da bridge. Com a regra ativa, um pacote que declare o IP do cliente e entre pela porta do atacante é descartado antes de chegar à firewall Python. O host incrementa o contador da regra de descarte e regista ocorrências no log do kernel com o prefixo `TP4 origem IPv4`. Esta regra aplica-se a origens IPv4 da rede dos clientes. [Guião de proteção](../../scripts/proteger-origem-tp4.sh)
+
+Na VM SEED, com o Compose a correr e o comando `nft` disponível, aplica a regra e verifica o tráfego legítimo:
+
+```bash
+sudo bash scripts/proteger-origem-tp4.sh apply
+docker exec tp4-cliente ping -c 3 -W 1 10.44.30.10
+sudo bash scripts/proteger-origem-tp4.sh status
+sudo journalctl -k -g 'TP4 origem IPv4'
+```
+
+Reaplica a proteção depois de recriar um dos três contentores ligados à bridge dos clientes ou de reiniciar a VM. A reaplicação resolve as portas atuais e reinicia o contador da regra.
+
+O ensaio `ensaiar-spoof-intra-p2.sh` automatiza esta validação: o atacante falsifica o IP do cliente dentro da bridge, e o guião compara o percurso sem e com a regra e confirma o ping legítimo. [Guião do ensaio](../../scripts/ensaiar-spoof-intra-p2.sh) · [Origem falsificada](../../scripts/spoof-intra-p2.py)
+
+Na SEED, em 23/12/2026 (ensaio `P2-SPOOF-INTRA-20261223T000846Z-26661`, nftables v0.9.3), o atacante `10.44.10.20` falsificou o IP do cliente `10.44.10.10` dentro da bridge dos clientes. Sem a regra, os três pedidos chegaram ao servidor. Com a regra ativa, zero pedidos chegaram e o contador de descarte marcou três. O ping legítimo manteve três respostas em três pedidos, com RTT médio de 2,658 ms. Isto fecha o caso que a verificação de zona da firewall Python deixa passar: uma origem falsificada dentro da própria sub-rede.
+
+| Condição | Pedidos falsificados no servidor | Contador de descarte | Ping legítimo |
+|---|---:|---:|---:|
+| Sem a regra | 3 | — | 3/3 |
+| Com a regra | 0 | 3 | 3/3 |
+
 ## Testes e evidência
 
 Na raiz do projeto na SEED, com o contentor `tp4-firewall` criado, os testes executam-se num contentor sem rede.

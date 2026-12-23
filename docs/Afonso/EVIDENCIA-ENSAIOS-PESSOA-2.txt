@@ -75,6 +75,20 @@ deixou verificacao.txt vazio. A verificação foi repetida com sucesso
 e os eventos desse ensaio foram exportados.
 Fonte: scripts/evidencia-icmp-p2.tar.gz.
 
+VM SEED | Proteção de origem por porta da bridge
+
+I3 · Falsificação intra-sub-rede
+P2-SPOOF-INTRA-20261223T000846Z-26661, 23/12/2026, nftables v0.9.3.
+O atacante (10.44.10.20) falsificou o IP do cliente (10.44.10.10) dentro
+da bridge dos clientes. Sem a regra no host, os 3 pedidos chegaram ao
+servidor. Com a regra ativa, 0 chegaram e o contador de descarte marcou 3.
+O ping legítimo teve 3 respostas em 3 pedidos, RTT médio 2,658 ms.
+A regra na bridge valida a origem pela porta real e fecha o caso que a
+verificação de zona da firewall Python deixa passar: uma origem
+falsificada dentro da própria sub-rede.
+Fonte: logs/evidencia-p2/P2-SPOOF-INTRA-20261223T000846Z-26661/.
+
+
 PRÓXIMAS ENTRADAS
 
 - Integrar a configuração, as sondas e os eventos por trial_id com a Pessoa 5.
