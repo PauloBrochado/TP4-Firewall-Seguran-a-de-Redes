@@ -93,6 +93,22 @@ sudo bash setup-host.sh apply
 > O perfil `ensaio_telnet` só deixa o Telnet aberto nos **primeiros 600 s** do
 > processo. Se demorares, repete este passo na T1 para reabrir a janela.
 
+#### Perfis de observação vs defesa (trocar sem editar o ficheiro)
+
+Existe um **par de perfis** que fixa o modo dos detetores, para trocares de postura
+só com a variável `TP4_PERFIL`, sem mexer no `politica.json`:
+
+| Perfil | `tcp_rst` / `tcp_session_hijacking` | Para quê |
+|---|---|---|
+| `ensaio_telnet` | `enforce` | **defesa** — deteta e descarta |
+| `ensaio_telnet_observacao` | `detect_only` | **observação** — só regista, deixa passar |
+
+```bash
+# modo observação (só regista; a sessão cai):
+TP4_PERFIL=ensaio_telnet_observacao docker-compose up -d --no-deps --force-recreate firewall
+sudo bash setup-host.sh apply
+```
+
 ### 5.2 — **T2 (Vítima)** — abrir a sessão Telnet legítima
 ```bash
 docker exec -it tp4-cliente telnet 10.44.30.10        # login: seed / senha: dees
@@ -192,6 +208,19 @@ python3 /ataques/rst_attack.py --iface eth0 --port 23 --direcao para-servidor --
 | Scapy "Operation not permitted" no atacante | falta `NET_RAW` | pedir ao Paulo para acrescentar `NET_RAW` ao `atacante` no compose |
 
 ---
+
+## Limites de cobertura (honesto)
+
+Confirmado nos nossos ensaios:
+
+- **RST com `seq` exatamente igual ao esperado (atacante "perfeito"):** o detetor
+  **não o distingue** de um fecho legítimo — o `seq` bate, logo não dispara — e a
+  sessão **cai, mesmo em `enforce`**. O `seq`/`ack` não autenticam o emissor. Só
+  apanhamos o atacante **"ingénuo"**, que erra o `seq` (ver `--desfasar N`, secção
+  6.3): aí o `tcp_rst` deteta e, em `enforce`, descarta — e a sessão sobrevive.
+- **Sentido servidor→cliente:** um RST injetado diretamente na LAN do cliente pode
+  ser **off-path** consoante a topologia do MITM — não atravessa a firewall, e ela
+  não o vê nem o pode descartar.
 
 ## 9. Pontos para a oral
 

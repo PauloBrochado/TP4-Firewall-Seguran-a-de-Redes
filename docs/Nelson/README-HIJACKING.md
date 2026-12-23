@@ -49,6 +49,20 @@ from .tcp_session_hijacking import TcpSessionHijacking
 > Depois de mudares o `politica.json`, **recria a firewall** (T1) para reler:
 > `... --force-recreate firewall` + `sudo bash setup-host.sh apply`. No fim, volta a `enforce`.
 
+### Perfis de observação vs defesa (trocar sem editar o ficheiro)
+Em vez de editares o `modo` no `politica.json`, podes trocar de postura só com a
+variável `TP4_PERFIL`:
+
+| Perfil | `tcp_session_hijacking` (e `tcp_rst`) | Para quê |
+|---|---|---|
+| `ensaio_telnet` | `enforce` | **defesa** — quarentena da ligação |
+| `ensaio_telnet_observacao` | `detect_only` | **observação** — só regista |
+
+```bash
+TP4_PERFIL=ensaio_telnet_observacao docker-compose up -d --no-deps --force-recreate firewall
+sudo bash setup-host.sh apply
+```
+
 ---
 
 ## 5. Os 4 terminais
@@ -92,6 +106,19 @@ docker exec -u 0 tp4-firewall sh -c "grep tcp_session_hijacking /logs/eventos.js
 | Tudo descartado pela `politica` | janela de 600 s expirou: recria a firewall e corre dentro dos 600 s |
 | Deteção não dispara | faltou escrever na vítima (T2) **depois** de injetar |
 | Scapy "Operation not permitted" | falta `NET_RAW` no atacante (compose do Paulo) |
+
+## Limites de cobertura (honesto)
+
+Confirmado nos nossos ensaios: o hijacking é **detetado e contido, não evitado**.
+
+- O comando injetado tem `seq`/`ack` válidos, por isso **executa antes** da deteção
+  (que é **pós-colisão**: só o segmento real seguinte, com o mesmo `seq` e conteúdo
+  diferente, denuncia a injeção). Por isso o `/tmp/HACKED` **chega a ser criado**,
+  mesmo em `enforce`.
+- Em `enforce`, assim que deteta, a firewall põe a ligação comprometida em
+  **quarentena** e descarta o resto do tráfego dessa ligação (ambos os sentidos) —
+  contém o atacante, mas corta também a sessão legítima.
+- Em `detect_only`, apenas **regista** a deteção; não corta nada.
 
 ## 9. Oral (3 pontos)
 1. A **dessincronização** é a pegada do hijacking (mesmo `seq`, conteúdo diferente).

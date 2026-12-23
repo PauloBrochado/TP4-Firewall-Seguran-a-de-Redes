@@ -27,8 +27,22 @@
   },
 
   "perfis": {
-    "defendida": {"permitir": ["http", "icmp_diagnostico"]},
-    "ensaio_telnet": {"permitir": ["http", "icmp_diagnostico", "telnet"]},
+    "defendida": {
+      "permitir": ["http", "icmp_diagnostico"],
+      "modos_detetores": {"tcp_rst": "enforce", "tcp_session_hijacking": "enforce"}
+    },
+    "ensaio_telnet": {
+      "permitir": ["http", "icmp_diagnostico", "telnet"],
+      "modos_detetores": {"tcp_rst": "enforce", "tcp_session_hijacking": "enforce"}
+    },
+    "rst_observacao": {
+      "permitir": ["http", "icmp_diagnostico"],
+      "modos_detetores": {"tcp_rst": "detect_only", "tcp_session_hijacking": "detect_only"}
+    },
+    "ensaio_telnet_observacao": {
+      "permitir": ["http", "icmp_diagnostico", "telnet"],
+      "modos_detetores": {"tcp_rst": "detect_only", "tcp_session_hijacking": "detect_only"}
+    },
     "diagnostico_observacao": {
       "permitir": ["http", "icmp_diagnostico"],
       "modos_detetores": {"exemplo_icmp_rajada": "detect_only"}
@@ -60,11 +74,11 @@
       "max_origens": 1024
     },
     "tcp_rst": {
-      "modo": "enforce",
+      "modo": "off",
       "ttl_tolerancia": 3,
       "expira_s": 120,
       "max_fluxos": 4096
     },
-    "tcp_session_hijacking": { "modo": "enforce", "expira_s": 120, "max_fluxos": 4096, "max_seqs_por_fluxo": 512 }
+    "tcp_session_hijacking": { "modo": "off", "expira_s": 120, "max_fluxos": 4096, "max_seqs_por_fluxo": 512 }
   }
 }
